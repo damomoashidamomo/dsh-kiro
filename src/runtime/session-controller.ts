@@ -82,6 +82,36 @@ function idFor(kind: string, seq: number): string {
   return `${kind}-${seq}`
 }
 
+/**
+ * Offset applied to kiro-loop sidecar event seqs during resume replay.
+ *
+ * Sidecar events carry their OWN seq space (0,1,2,…) while the platform log
+ * has its own; merging both verbatim produced colliding render ids
+ * (`tool-call-4` twice), and once an interrupted turn left a streaming
+ * message behind, those duplicates landed in the live region — React then
+ * warned "Encountered two children with the same key" on every frame.
+ */
+export const SIDECAR_SEQ_BASE = 1_000_000
+
+/**
+ * Merge the platform log events with the workspace sidecar events for replay:
+ * platform first, sidecar appended with offset seqs so every render id is
+ * unique. Order within each source is preserved.
+ */
+export function mergeReplayEvents(
+  platform: readonly SessionEvent[],
+  sidecar: readonly SessionEvent[],
+): SessionEvent[] {
+  return [
+    ...platform,
+    ...sidecar.map((event) => ({
+      ...event,
+      // SessionSeq is a branded type; the offset number re-enters that space.
+      seq: (SIDECAR_SEQ_BASE + (typeof event.seq === 'number' ? event.seq : 0)) as unknown as SessionEvent['seq'],
+    })),
+  ]
+}
+
 
 
 /**

@@ -18,6 +18,22 @@ import type { AgentStatusSnapshot, ApprovalChoice, ApprovalRequestUi, OverlayKin
 /** Subscriber callback when the render state changes. */
 export type StateListener = (state: SessionRenderState) => void;
 /**
+ * Offset applied to kiro-loop sidecar event seqs during resume replay.
+ *
+ * Sidecar events carry their OWN seq space (0,1,2,…) while the platform log
+ * has its own; merging both verbatim produced colliding render ids
+ * (`tool-call-4` twice), and once an interrupted turn left a streaming
+ * message behind, those duplicates landed in the live region — React then
+ * warned "Encountered two children with the same key" on every frame.
+ */
+export declare const SIDECAR_SEQ_BASE = 1000000;
+/**
+ * Merge the platform log events with the workspace sidecar events for replay:
+ * platform first, sidecar appended with offset seqs so every render id is
+ * unique. Order within each source is preserved.
+ */
+export declare function mergeReplayEvents(platform: readonly SessionEvent[], sidecar: readonly SessionEvent[]): SessionEvent[];
+/**
  * The controller that projects session events onto UI state. One instance per
  * runtime plugin; the controller does not own the agent — it follows whatever
  * agent the runtime plugin creates.

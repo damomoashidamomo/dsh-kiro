@@ -85,8 +85,8 @@ export function Transcript({ messages, header, expandTools = false }: Transcript
           </Box>
         )}
       </Static>
-      {live.map((message) => (
-        <Box key={`live-${message.id}`} flexDirection="column">
+      {live.map((message, index) => (
+        <Box key={`live-${message.id}-${index}`} flexDirection="column">
           <Message message={message} expandTools={expandTools} />
         </Box>
       ))}

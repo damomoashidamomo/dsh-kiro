@@ -34,6 +34,7 @@ import type { ApprovalOutcomeLike, ApprovalRequestLike } from './approval-answer
 import { routeTurnInput } from './turn-input'
 import { detectEffortHint, resolveAutoEffort } from './effort-keywords'
 import { KiroLoopDriver, readSidecarEvents } from './kiro-loop'
+import { mergeReplayEvents } from './session-controller'
 import { registerLoopTools } from './loop-tools'
 import { adapterHealthProbe, createHeadlessLlmPort, createInProcessAdapter, detectPlatformVersion, evaluateGate, fauxLlmFromEnv, type LlmPort } from '../dsh-adapter'
 import { composeSteeringPrompt } from '../steering/index'
@@ -248,7 +249,9 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
       // only carries the platform loop's events) — merge them in so resume
       // replays BOTH drivers' turns.
       const sidecar = readSidecarEvents(process.cwd()) as never[]
-      const merged = [...events, ...sidecar]
+      // 0.9.12：两个事件源的 seq 各自从 0 计数，直接拼接会撞出重复渲染 id
+      // （恢复 + 中断回合 → live 区 React 重复 key 警告刷屏）。统一错开。
+      const merged = mergeReplayEvents(events as never[], sidecar as never[]) as never[]
       controller.replayEvents(merged.slice(-300))
       // 0.9.11 修「恢复会话后模型失忆」：回放只进了界面转录，kiro-loop 的
       // history 仍是空/旧会话的——模型看到的对话没有恢复。把回放后的转录
