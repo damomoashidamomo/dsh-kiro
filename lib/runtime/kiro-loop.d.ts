@@ -86,6 +86,16 @@ export interface LoopDriverDeps {
         name?: string;
     } | undefined;
 }
+/**
+ * Stream-stall watchdog timeout (0.9.13: 25s -> 60s, tunable without a
+ * rebuild via DSH_KIRO_STALL_MS, clamped to 1s..5min).
+ *
+ * Why 60s: congested gateways (observed on glm-codingplan during the
+ * quota-window stampede) buffer silently well past 25s while the request is
+ * still alive — killing at 25s aborted turns the server would have resumed.
+ * The cost of a truly dead stream is now a 60s wait instead of 25s.
+ */
+export declare function stallTimeoutMs(): number;
 /** One turn driver instance per mode switch. */
 export declare class KiroLoopDriver {
     private readonly deps;
