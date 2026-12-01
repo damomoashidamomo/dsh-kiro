@@ -105,3 +105,40 @@ export function resolveAutoEffort(
   if (declared === undefined) return undefined
   return declared.includes(hinted) ? hinted : undefined
 }
+
+/** Cycle order for the ` shortcut: default(off) → low → medium → high → max → off. */
+export const EFFORT_CYCLE_ORDER: readonly ('off' | EffortSetLevel)[] = ['off', 'low', 'medium', 'high', 'max']
+
+export interface EffortCycleResult {
+  /** The next level to pin; `undefined` = back to default (no manual pin). */
+  readonly level: string | undefined
+  /** Levels skipped because the current model does not declare them. */
+  readonly skipped: readonly string[]
+}
+
+/**
+ * Next stop on the ` cycle. `off` is always reachable; concrete levels are
+ * only stopped at when the model declares them — undeclared stops are
+ * skipped (and reported) instead of silently failing later.
+ */
+export function nextEffortLevel(
+  current: string | undefined,
+  declared: readonly string[] | undefined,
+): EffortCycleResult {
+  // 未知档位（如 xhigh）从循环顶部开始；无 dial（declared === undefined）
+  // 与“声明列表里没有”同等对待——具体档位全部跳过。
+  const found = EFFORT_CYCLE_ORDER.indexOf((current ?? 'off') as 'off' | EffortSetLevel)
+  const index = found === -1 ? 0 : found
+  const skipped: string[] = []
+  const total = EFFORT_CYCLE_ORDER.length
+  for (let step = 1; step <= total; step += 1) {
+    const candidate = EFFORT_CYCLE_ORDER[(index + step) % total] as 'off' | EffortSetLevel
+    if (candidate === 'off') return { level: undefined, skipped }
+    if (declared === undefined || !declared.includes(candidate)) {
+      skipped.push(candidate)
+      continue
+    }
+    return { level: candidate, skipped }
+  }
+  return { level: undefined, skipped }
+}

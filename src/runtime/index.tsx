@@ -32,7 +32,7 @@ import {
 } from './non-interactive'
 import type { ApprovalOutcomeLike, ApprovalRequestLike } from './approval-answerer'
 import { routeTurnInput } from './turn-input'
-import { detectEffortHint, detectEffortSetKeyword, resolveAutoEffort, stripEffortSetKeywords } from './effort-keywords'
+import { detectEffortHint, detectEffortSetKeyword, nextEffortLevel, resolveAutoEffort, stripEffortSetKeywords } from './effort-keywords'
 import { KiroLoopDriver, readSidecarEvents } from './kiro-loop'
 import { mergeReplayEvents } from './session-controller'
 import { registerLoopTools } from './loop-tools'
@@ -134,10 +134,24 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     setManual(level: string): void {
       this.manual = level
       this.lastAuto = undefined
+      this.onChange?.(level)
     },
+    // 0.9.16：补上缺失的 clearManual——`/effort auto` 原先是静默无效的
+    clearManual(): void {
+      this.manual = undefined
+      this.lastAuto = undefined
+      this.onChange?.(undefined)
+    },
+    /** 0.9.16：档位变化广播（状态栏 pin + 系统提示由挂载侧接） */
+    onChange: undefined as ((level: string | undefined) => void) | undefined,
     current(): string | undefined {
       return this.manual ?? this.lastAuto
     },
+  }
+  // 0.9.16：任何档位 pin 变化（/effort、设定关键词、` 快捷键）→ 状态栏常驻
+  // 显示 + 回合结束不再丢显（controller 侧 pinnedEffort 承接）
+  effortControl.onChange = (level): void => {
+    controller.ingestEvent({ type: 'effort/pinned', seq: 0, data: { effort: level } } as never)
   }
 
   // The live agent behind the TUI. Session switching (/chat resume, /chat new)
@@ -792,6 +806,23 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
 
   // 0.9.10：非交互模式需要"等回合真的跑完"。kiro 循环不走平台 agent loop，
   // 所以 agent.whenIdle() 会立刻返回、什么都还没产出——回合 promise 在这里留一手。
+  // 0.9.16：` 快捷键（空输入框）循环 关→low→medium→high→max→关
+  const cycleEffort = (): void => {
+    const agentState = controller.getState().agent
+    const declared = agentState.activeProvider !== undefined && agentState.activeModel !== undefined
+      ? effortControl.declaredLevels(agentState.activeProvider, agentState.activeModel)
+      : undefined
+    const { level, skipped } = nextEffortLevel(effortControl.manual, declared)
+    const skippedNote = skipped.length > 0 ? `（跳过本模型未声明的：${skipped.join('/')}）` : ''
+    if (level === undefined) {
+      effortControl.clearManual()
+      controller.pushSystem(`◆ 思考档位：默认（跟随关键词升档/模型默认）${skippedNote}`)
+      return
+    }
+    effortControl.setManual(level)
+    controller.pushSystem(`◆ 思考档位：${level}（持续生效，按 \` 再次循环）${skippedNote}`)
+  }
+
   let pendingTurn: Promise<void> | undefined
 
   // Slash command dispatch: every text submission routes through the parser.
@@ -1027,6 +1058,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   const app = render(
     <App
       controller={controller}
+      onCycleEffort={cycleEffort}
       seedTask={startup.task}
       activeAgentName={startup.agent}
       onSubmit={submit}

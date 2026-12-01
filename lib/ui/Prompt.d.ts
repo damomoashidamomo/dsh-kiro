@@ -25,6 +25,12 @@ export interface PromptProps {
      * blank line. Without it the key silently does nothing.
      */
     readonly onEmptySubmit?: () => void;
+    /**
+     * Backtick (`) on an EMPTY draft toggles the reasoning-effort level
+     * (0.9.16). A non-empty draft types the character normally — inline code
+     * and fences must keep working.
+     */
+    readonly onCycleEffort?: () => void;
     /** Notify the parent when a special prefix is active (`/`, `@`, `!`). */
     readonly onPrefix?: (prefix: '/' | '@' | '!' | undefined, query: string) => void;
     /** Initial history to seed the buffer with. */
@@ -65,4 +71,4 @@ export interface PromptProps {
     readonly popupOpen?: boolean;
 }
 /** Render the prompt input row. */
-export declare function Prompt({ busy, contextPct, contextApprox, popupOpen, placeholder, onSubmit, onEmptySubmit, onPrefix, history, onAutocompleteMove, onAutocompleteCommit, pendingInsert, tightTop, autocompleteActive, }: PromptProps): JSX.Element;
+export declare function Prompt({ busy, contextPct, contextApprox, popupOpen, placeholder, onSubmit, onEmptySubmit, onCycleEffort, onPrefix, history, onAutocompleteMove, onAutocompleteCommit, pendingInsert, tightTop, autocompleteActive, }: PromptProps): JSX.Element;

@@ -82,3 +82,29 @@ describe('Prompt multi-byte chunk handling', () => {
     unmount()
   })
 })
+
+describe('backtick effort shortcut (0.9.16)', () => {
+  it('fires onCycleEffort when ` lands on an empty draft', async () => {
+    const onCycleEffort = vi.fn()
+    const onSubmit = vi.fn()
+    const { stdin, lastFrame, unmount } = render(<Prompt busy={false} onSubmit={onSubmit} onCycleEffort={onCycleEffort} />)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    stdin.write('`')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(onCycleEffort).toHaveBeenCalledTimes(1)
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect((lastFrame() ?? '').replace(/\x1b\[[0-;9]*m/g, '')).not.toContain('`')
+    unmount()
+  })
+
+  it('types the backtick normally on a non-empty draft', async () => {
+    const onCycleEffort = vi.fn()
+    const { stdin, lastFrame, unmount } = render(<Prompt busy={false} onSubmit={() => {}} onCycleEffort={onCycleEffort} />)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    stdin.write('x`y')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(onCycleEffort).not.toHaveBeenCalled()
+    expect((lastFrame() ?? '').replace(/\x1b\[[0-9;]*m/g, '')).toContain('x`y')
+    unmount()
+  })
+})

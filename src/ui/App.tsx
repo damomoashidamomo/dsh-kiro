@@ -81,10 +81,12 @@ export interface AppProps {
   seedTask?: string | undefined
   activeAgentName?: string | undefined
   onSubmit: (text: string) => void
+  /** ` on an empty prompt (0.9.16): cycle the reasoning effort level. */
+  onCycleEffort?: () => void
 }
 
 /** Render the TUI. */
-export function App({ controller, seedTask, activeAgentName, onSubmit, fileSearch }: AppProps): JSX.Element {
+export function App({ controller, seedTask, activeAgentName, onSubmit, fileSearch, onCycleEffort }: AppProps): JSX.Element {
   // P4 工具输出折叠：Ctrl+O 全局切换「单行摘要 ⇄ 完整输出」。
   const [expandTools, setExpandTools] = useState(false)
   const { exit } = useApp()
@@ -573,6 +575,7 @@ export function App({ controller, seedTask, activeAgentName, onSubmit, fileSearc
           contextApprox={contextApprox}
           history={submitHistory}
           onEmptySubmit={() => controller.appendPromptEcho(echoGutter)}
+          onCycleEffort={onCycleEffort}
           onSubmit={(text) => {
             // A submitted prompt starts a fresh two-stage exit count.
             disarmExit()

@@ -37,3 +37,17 @@ export declare function detectEffortHint(prompt: string): EffortHint | undefined
  * model does not declare is ignored (the adapter would reject it).
  */
 export declare function resolveAutoEffort(hinted: EffortHint | undefined, manual: string | undefined, declared: readonly string[] | undefined): string | undefined;
+/** Cycle order for the ` shortcut: default(off) → low → medium → high → max → off. */
+export declare const EFFORT_CYCLE_ORDER: readonly ('off' | EffortSetLevel)[];
+export interface EffortCycleResult {
+    /** The next level to pin; `undefined` = back to default (no manual pin). */
+    readonly level: string | undefined;
+    /** Levels skipped because the current model does not declare them. */
+    readonly skipped: readonly string[];
+}
+/**
+ * Next stop on the ` cycle. `off` is always reachable; concrete levels are
+ * only stopped at when the model declares them — undeclared stops are
+ * skipped (and reported) instead of silently failing later.
+ */
+export declare function nextEffortLevel(current: string | undefined, declared: readonly string[] | undefined): EffortCycleResult;

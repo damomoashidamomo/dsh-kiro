@@ -16,6 +16,8 @@ export interface AppProps {
     seedTask?: string | undefined;
     activeAgentName?: string | undefined;
     onSubmit: (text: string) => void;
+    /** ` on an empty prompt (0.9.16): cycle the reasoning effort level. */
+    onCycleEffort?: () => void;
 }
 /** Render the TUI. */
-export declare function App({ controller, seedTask, activeAgentName, onSubmit, fileSearch }: AppProps): JSX.Element;
+export declare function App({ controller, seedTask, activeAgentName, onSubmit, fileSearch, onCycleEffort }: AppProps): JSX.Element;

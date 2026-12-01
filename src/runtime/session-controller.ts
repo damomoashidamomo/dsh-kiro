@@ -823,6 +823,14 @@ export class SessionController {
         this.publish()
         return
       }
+      case 'effort/pinned' as never: {
+        // 0.9.16：手动档位 pin（/effort 或 ` 快捷键）。undefined = 回到默认。
+        const pinData = (event as unknown as { data?: { effort?: unknown } }).data
+        this.pinnedEffort = typeof pinData?.effort === 'string' && pinData.effort !== '' ? pinData.effort : undefined
+        this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: this.pinnedEffort } }
+        this.publish()
+        break
+      }
       case 'turn/effort' as never: {
         // 0.9.15：本回合生效的思考档位（kiro-loop 在每次模型请求前广播）。
         // `turn/effort` 是 dsh-kiro 自有事件，不在平台的 SessionEvent 联合里。
@@ -843,8 +851,9 @@ export class SessionController {
         this.cancelApproval()
         this.cancelQuestion()
         this.turnEffort = undefined
-        if (this.state.agent.effort !== undefined) {
-          this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: undefined } }
+        // 0.9.16：回合结束回显手动 pin（无 pin 时清空）
+        if (this.state.agent.effort !== this.pinnedEffort) {
+          this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: this.pinnedEffort } }
         }
         // Surface the real failure instead of a bare "error" chip: LlmFailure
         // carries the driver message (e.g. missing API key, bad model id).
@@ -1258,6 +1267,13 @@ export class SessionController {
 
   /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
   private turnEffort: string | undefined
+
+  /**
+   * Manually PINNED effort (0.9.16: `/effort` or the ` cycle). Survives
+   * turn/end so the status bar keeps showing the dial the user chose; a
+   * turn's own keyword escalation never overwrites the pin.
+   */
+  private pinnedEffort: string | undefined
 
   /** Record the latest token-usage sample for the StatusBar. */
   private recordUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }): void {

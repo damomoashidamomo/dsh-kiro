@@ -43,6 +43,12 @@ export interface PromptProps {
    * blank line. Without it the key silently does nothing.
    */
   readonly onEmptySubmit?: () => void
+  /**
+   * Backtick (`) on an EMPTY draft toggles the reasoning-effort level
+   * (0.9.16). A non-empty draft types the character normally — inline code
+   * and fences must keep working.
+   */
+  readonly onCycleEffort?: () => void
   /** Notify the parent when a special prefix is active (`/`, `@`, `!`). */
   readonly onPrefix?: (prefix: '/' | '@' | '!' | undefined, query: string) => void
   /** Initial history to seed the buffer with. */
@@ -92,6 +98,7 @@ export function Prompt({
   placeholder,
   onSubmit,
   onEmptySubmit,
+  onCycleEffort,
   onPrefix,
   history = [],
   onAutocompleteMove,
@@ -176,6 +183,12 @@ export function Prompt({
   }, [buffer.text])
 
   useInput((input, key) => {
+    // 0.9.16: ` toggles the reasoning effort — ONLY on an empty draft, so
+    // inline code / fence backticks keep typing normally.
+    if (input === '`' && !key.ctrl && !key.meta && buffer.text === '' && buffer.images.length === 0) {
+      onCycleEffort?.()
+      return
+    }
     // Backspace / delete handling must run BEFORE the modifier shortcuts
     // below, otherwise a Ctrl-modified keystroke (Ctrl+H from WSL, etc.)
     // gets swallowed by the general modifier early-returns and the user

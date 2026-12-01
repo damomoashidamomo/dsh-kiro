@@ -282,6 +282,12 @@ export declare class SessionController {
     private appendReasoning;
     /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
     private turnEffort;
+    /**
+     * Manually PINNED effort (0.9.16: `/effort` or the ` cycle). Survives
+     * turn/end so the status bar keeps showing the dial the user chose; a
+     * turn's own keyword escalation never overwrites the pin.
+     */
+    private pinnedEffort;
     /** Record the latest token-usage sample for the StatusBar. */
     private recordUsage;
 }
