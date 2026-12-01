@@ -280,6 +280,8 @@ export declare class SessionController {
     private closeStreamingAssistant;
     /** Append a reasoning block to a dedicated message. */
     private appendReasoning;
+    /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
+    private turnEffort;
     /** Record the latest token-usage sample for the StatusBar. */
     private recordUsage;
 }

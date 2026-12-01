@@ -22,8 +22,8 @@ export declare const STRINGS: {
     readonly transcript: {
         readonly emptyHint: "(empty — type a message and press Enter to start)";
         readonly steered: (preview: string) => string;
-        readonly thinking: (chars: string, secs: number) => string;
-        readonly thought: (chars: string) => string;
+        readonly thinking: (chars: string, secs: number, effort?: string) => string;
+        readonly thought: (chars: string, effort?: string) => string;
         readonly taskList: (done: number, total: number) => string;
     };
 };

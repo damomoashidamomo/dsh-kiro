@@ -83,6 +83,8 @@ export interface Message {
   settledUpTo?: number
   /** Continuation piece of one logical answer: no ◆ marker, no top margin. */
   continuation?: boolean
+  /** Reasoning effort level in effect for the turn that produced this message (reasoning rows). */
+  effort?: string | undefined
 }
 
 /** Agent state derived from session events. */
@@ -108,6 +110,8 @@ export interface AgentStatusSnapshot {
   readonly workspace: string | undefined
   /** First-token latency of the latest turn (ms), for the status bar. */
   readonly lastTtftMs: number | undefined
+  /** Reasoning effort level in effect for the latest/current turn (status bar). */
+  readonly effort?: string | undefined
 }
 
 /** UI overlay state. */

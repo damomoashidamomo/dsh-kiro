@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectEffortHint, resolveAutoEffort } from '../src/runtime/effort-keywords'
+import { detectEffortHint, detectEffortSetKeyword, resolveAutoEffort, stripEffortSetKeywords } from '../src/runtime/effort-keywords'
 import { effortCommand } from '../src/commands/effort'
 
 describe('detectEffortHint (B-plan keyword escalation)', () => {
@@ -94,5 +94,45 @@ describe('/effort command (real wiring)', () => {
     const out = await effortCommand.handler!({ agent, rawInput: '' } as never)
     expect(out.kind).toBe('success')
     expect((out as { text: string }).text).toContain('usage:')
+  })
+})
+
+import { STRINGS } from '../src/ui/strings'
+
+describe('detectEffortSetKeyword (0.9.15: 低/中/高/最高思考)', () => {
+  it('maps the four Chinese level keywords', () => {
+    expect(detectEffortSetKeyword('低思考')?.level).toBe('low')
+    expect(detectEffortSetKeyword('中思考')?.level).toBe('medium')
+    expect(detectEffortSetKeyword('高思考')?.level).toBe('high')
+    expect(detectEffortSetKeyword('最高思考')?.level).toBe('max')
+  })
+
+  it('最高思考 wins over the 高思考 substring', () => {
+    expect(detectEffortSetKeyword('最高思考')?.level).toBe('max')
+    expect(detectEffortSetKeyword('最高思考')?.keyword).toBe('最高思考')
+  })
+
+  it('hits embedded in a task sentence', () => {
+    const hit = detectEffortSetKeyword('高思考，帮我分析这个崩溃堆栈')
+    expect(hit?.level).toBe('high')
+    expect(stripEffortSetKeywords('高思考，帮我分析这个崩溃堆栈')).toBe('，帮我分析这个崩溃堆栈')
+    expect(stripEffortSetKeywords('低思考')).toBe('')
+  })
+
+  it('plain prompts carry no set keyword', () => {
+    expect(detectEffortSetKeyword('1+1等于几')).toBeUndefined()
+    expect(detectEffortSetKeyword('认真思考一下这个方案')).toBeUndefined()
+  })
+})
+
+describe('thinking-row effort labels (0.9.15)', () => {
+  it('thought/thinking labels carry the effort suffix when a level is in effect', () => {
+    expect(STRINGS.transcript.thought('97 字', 'high')).toContain('effort: high')
+    expect(STRINGS.transcript.thinking('30 字', 5, 'low')).toContain('effort: low')
+  })
+
+  it('labels stay unchanged without an effort level', () => {
+    expect(STRINGS.transcript.thought('97 字')).toBe('已思考 · 97 字')
+    expect(STRINGS.transcript.thinking('30 字', 5)).toBe('思考中 · 已推理 30 字 · 5s…')
   })
 })

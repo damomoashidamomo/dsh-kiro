@@ -32,7 +32,7 @@ import {
 } from './non-interactive'
 import type { ApprovalOutcomeLike, ApprovalRequestLike } from './approval-answerer'
 import { routeTurnInput } from './turn-input'
-import { detectEffortHint, resolveAutoEffort } from './effort-keywords'
+import { detectEffortHint, detectEffortSetKeyword, resolveAutoEffort, stripEffortSetKeywords } from './effort-keywords'
 import { KiroLoopDriver, readSidecarEvents } from './kiro-loop'
 import { mergeReplayEvents } from './session-controller'
 import { registerLoopTools } from './loop-tools'
@@ -796,7 +796,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
 
   // Slash command dispatch: every text submission routes through the parser.
   const submit = (text: string): void => {
-    const trimmed = text.trim()
+    let trimmed = text.trim()
     if (trimmed === '') return
 
     // Shell escape: `!cmd` runs a host shell command and reports the result
@@ -849,6 +849,35 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
           controller.pushSystem(`/${parsed.name} failed: ${error instanceof Error ? error.message : String(error)}`)
         })
       return
+    }
+
+    // 0.9.15：档位设定关键词（低思考/中思考/高思考/最高思考）——固定手动档位，
+    // 后续回合持续生效；与任务同句时本回合立即生效。
+    {
+      const setHit = detectEffortSetKeyword(trimmed)
+      if (setHit !== undefined) {
+        const agentState = controller.getState().agent
+        const providerName = agentState.activeProvider
+        const modelId = agentState.activeModel
+        const declared = providerName !== undefined && modelId !== undefined
+          ? effortControl.declaredLevels(providerName, modelId)
+          : undefined
+        const stripped = stripEffortSetKeywords(trimmed).trim()
+        if (declared !== undefined && !declared.includes(setHit.level)) {
+          controller.pushSystem(`⚠ 本模型（${modelId ?? '?'}）未声明 ${setHit.level} 档，档位未更改。可用档位：${declared.join('/')}`)
+        } else if (declared === undefined) {
+          controller.pushSystem(`ℹ 本模型（${modelId ?? '?'}）未声明思考档位，低/中/高/最高思考关键词对本模型不生效。`)
+        } else {
+          effortControl.setManual(setHit.level)
+          controller.patchAgent({ effort: setHit.level })
+          if (stripped === '') {
+            controller.pushSystem(`◆ 思考档位已设为 ${setHit.level}（持续生效，下一回合起；/effort 可更改）`)
+            return
+          }
+          controller.pushSystem(`◆ 思考档位已设为 ${setHit.level}（持续生效；本回合已按此档执行）`)
+          trimmed = stripped
+        }
+      }
     }
 
     // Plain text → agent followup.

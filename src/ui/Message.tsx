@@ -36,7 +36,7 @@ export function Message({ message, expandTools = false }: MessageProps): JSX.Ele
         />
       )
     case 'reasoning':
-      return <ReasoningMessage text={message.text} streaming={message.streaming} createdAt={message.createdAt} />
+      return <ReasoningMessage text={message.text} streaming={message.streaming} createdAt={message.createdAt} effort={message.effort} />
     case 'tool-call':
       return <ToolMessage message={message} expandTools={expandTools} />
     case 'todo':
@@ -113,7 +113,7 @@ function AssistantMessage({ text, streaming, settledUpTo, continuation }: {
  * count and elapsed seconds tick so the user sees the model working
  * instead of a frozen "思考中…".
  */
-function ReasoningMessage({ text, streaming, createdAt }: { text: string; streaming: boolean; createdAt: number }): JSX.Element {
+function ReasoningMessage({ text, streaming, createdAt, effort }: { text: string; streaming: boolean; createdAt: number; effort?: string | undefined }): JSX.Element {
   const [elapsed, setElapsed] = useState(0)
   useEffect(() => {
     if (!streaming) return
@@ -121,8 +121,8 @@ function ReasoningMessage({ text, streaming, createdAt }: { text: string; stream
     return () => { clearInterval(timer) }
   }, [streaming, createdAt])
   const label = streaming
-    ? STRINGS.transcript.thinking(formatCharCount(text.length), elapsed)
-    : STRINGS.transcript.thought(formatCharCount(text.length))
+    ? STRINGS.transcript.thinking(formatCharCount(text.length), elapsed, effort)
+    : STRINGS.transcript.thought(formatCharCount(text.length), effort)
   return (
     <Box flexDirection="row" marginTop={1}>
       <Text>{palette.accentSoft(`${ICONS.reasoning} `)}</Text>

@@ -292,6 +292,10 @@ export class KiroLoopDriver {
     finish: string
   }> {
     const { provider, model, reasoningEffort } = this.deps.selection()
+    if (reasoningEffort !== undefined && reasoningEffort !== '') {
+      // 0.9.15：把本回合生效档位广播给 UI（思考行/状态栏显示 effort: X）
+      emit({ type: 'turn/effort', seq: 0, data: { effort: reasoningEffort } })
+    }
     const allSchemas = this.schemaSource?.schemas() ?? this.tools?.schemas() ?? []
     // Agent-parity: a preset-declared tools list filters what the MODEL sees
     // ('*' or absent = everything).

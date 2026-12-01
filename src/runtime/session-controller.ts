@@ -823,6 +823,16 @@ export class SessionController {
         this.publish()
         return
       }
+      case 'turn/effort' as never: {
+        // 0.9.15：本回合生效的思考档位（kiro-loop 在每次模型请求前广播）。
+        // `turn/effort` 是 dsh-kiro 自有事件，不在平台的 SessionEvent 联合里。
+        const effortData = (event as unknown as { data?: { effort?: unknown } }).data
+        const level = typeof effortData?.effort === 'string' ? effortData.effort : undefined
+        this.turnEffort = level !== undefined && level !== '' ? level : undefined
+        this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: this.turnEffort } }
+        this.publish()
+        break
+      }
       case 'turn/end': {
         // C1: runtime hook — auto-checkpoint after every completed turn.
         try { this.turnEndHook?.() } catch { /* never break the turn */ }
@@ -832,6 +842,10 @@ export class SessionController {
         // discarded upstream.
         this.cancelApproval()
         this.cancelQuestion()
+        this.turnEffort = undefined
+        if (this.state.agent.effort !== undefined) {
+          this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: undefined } }
+        }
         // Surface the real failure instead of a bare "error" chip: LlmFailure
         // carries the driver message (e.g. missing API key, bad model id).
         let label: string = reason.kind
@@ -1235,11 +1249,15 @@ export class SessionController {
         seq: messages.length,
         usage: undefined,
         streaming: true,
+        effort: this.turnEffort,
       })
     }
     this.stateValue = { ...this.state, messages }
     this.publishStreaming()
   }
+
+  /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
+  private turnEffort: string | undefined
 
   /** Record the latest token-usage sample for the StatusBar. */
   private recordUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }): void {

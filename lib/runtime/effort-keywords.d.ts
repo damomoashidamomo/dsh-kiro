@@ -11,6 +11,20 @@
  */
 /** Escalation levels the hint table can produce. */
 export type EffortHint = 'high' | 'max';
+/** All four levels the set-keywords can pin. */
+export type EffortSetLevel = 'low' | 'medium' | 'high' | 'max';
+/** One detected level-set keyword. */
+export interface EffortSetHit {
+    readonly level: EffortSetLevel;
+    readonly keyword: string;
+}
+/**
+ * Detect a level-set keyword anywhere in the prompt. Unlike
+ * {@link detectEffortHint} (per-turn escalation), a hit PINS the manual dial.
+ */
+export declare function detectEffortSetKeyword(prompt: string): EffortSetHit | undefined;
+/** Remove every level-set keyword occurrence (the rest is the real task). */
+export declare function stripEffortSetKeywords(prompt: string): string;
 /**
  * Detect an effort hint in the prompt. Returns the strongest matching
  * level, or undefined when the prompt carries no escalation phrase.

@@ -111,6 +111,12 @@ export function StatusBar({ agent, prefix, activeAgentName }: StatusBarProps): J
             <Text>{palette.warning('[plan]')}</Text>
           </>
         ) : null}
+        {agent.effort !== undefined && agent.effort !== '' ? (
+          <>
+            <Text> {palette.muted('·')} </Text>
+            <Text>{palette.accent(`effort: ${agent.effort}`)}</Text>
+          </>
+        ) : null}
         {agent.lastTtftMs !== undefined ? (
           <>
             <Text> {palette.muted('·')} </Text>

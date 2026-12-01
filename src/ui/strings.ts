@@ -23,8 +23,11 @@ export const STRINGS = {
   transcript: {
     emptyHint: '(empty — type a message and press Enter to start)',
     steered: (preview: string): string => `↪ 已插话（下一步生效）：${preview}`,
-    thinking: (chars: string, secs: number): string => `思考中 · 已推理 ${chars} · ${secs}s…`,
-    thought: (chars: string): string => `已思考 · ${chars}`,
+    // 0.9.15：思考行附本回合生效的 effort 档位（undefined → 不显示后缀）
+    thinking: (chars: string, secs: number, effort?: string): string =>
+      `思考中 · 已推理 ${chars} · ${secs}s…${effort !== undefined && effort !== '' ? ` · effort: ${effort}` : ''}`,
+    thought: (chars: string, effort?: string): string =>
+      `已思考 · ${chars}${effort !== undefined && effort !== '' ? ` · effort: ${effort}` : ''}`,
     taskList: (done: number, total: number): string => `任务清单 (${done}/${total})`,
   },
 } as const
