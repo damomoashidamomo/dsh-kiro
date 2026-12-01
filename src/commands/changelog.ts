@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  0.9.18 /chat 列表标题两段式升级（低+中组合）：',
+        '        - 低：粘贴开头的会话标题从 spill 文件取首行内容——不再是',
+        '          "[粘贴 8KB → @.dsh-kiro/paste/pas"这种找不到的路径；',
+        '          粘贴+不可读时回退"粘贴：<后续文字>"/占位符',
+        '        - 中：首回合结束后由模型生成 ≤16 字中文语义标题，覆盖首条消息',
+        '          快照（/chat 列表取最后一条 session/title）；失败/超时(30s)/',
+        '          faux·headless 通道自动跳过，绝不影响回合收尾',
         '  0.9.17 启动自动加载上次使用的 agent：',
         '        - /agent swap <name> 记录"上次使用"（用户级 agent-engines.json），',
         '          /agent swap default 清除记录；下次启动自动加载，不再忘掉',

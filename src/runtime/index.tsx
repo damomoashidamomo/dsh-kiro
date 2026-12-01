@@ -24,6 +24,7 @@ import type { KiroStartup } from '../startup'
 import { createApprovalAnswerer } from './approval-answerer'
 import { createQuestionAnswerer } from './question-answerer'
 import { composeKiroSystemPrompt } from './system-prompt'
+import { deriveTitleFromSubmission, summarizeTitleViaLlm } from './session-title'
 import {
   collectNonInteractiveReport,
   formatNonInteractiveReport,
@@ -436,6 +437,12 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   resetLoopHistory = (): void => { loopDriver.reset() }
   // 0.9.2: 当前会话是否已写入自动标题（会话切换时重置）
   let titleEmitted = false
+  // 0.9.18：两段式标题——首回合结束后用模型生成语义摘要标题（覆盖首条消息快照）
+  let aiTitleAttempted = false
+  let sessionFirstUser: string | undefined
+  let sessionFirstTitle: string | undefined
+  /** faux/headless 通道不产真实文本，AI 标题只会是噪音——跳过 */
+  const llmIsRealForTitles = fauxLlm === undefined && headlessLlm === undefined
   if (startup.engine === 'kiro') {
     // Boot-time whole-unit switch (--engine kiro): applied after the driver
     // and services exist — see the post-mount block below.
@@ -458,6 +465,31 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
       }
     } catch {
       // checkpoint optional — never break the turn
+    }
+    // 0.9.18 stage 2：首回合结束后用模型生成语义标题，覆盖"首条消息 30 字"
+    // 快照（/chat 列表的 reader 取最后一条 session/title）。绝不打断回合收尾。
+    try {
+      if (aiTitleAttempted || loopMode !== 'kiro' || !llmIsRealForTitles) return
+      if (sessionFirstUser === undefined || sessionFirstTitle === undefined) return
+      if (!gate.ok) return
+      const lastReply = [...controller.getState().messages].reverse()
+        .find((m) => m.kind === 'assistant' && !m.streaming && m.text.trim() !== '')
+      if (lastReply === undefined) return
+      aiTitleAttempted = true
+      const appendSession = (agentRef.current as unknown as { session?: { append?: (type: string, data: unknown) => unknown } } | undefined)?.session?.append
+      if (appendSession === undefined) return
+      void summarizeTitleViaLlm(llmPort as never, sessionFirstUser, lastReply.text).then((title) => {
+        if (title === undefined || title === sessionFirstTitle) return
+        try {
+          appendSession('session/title', { title })
+        } catch {
+          // 标题是锦上添花
+        }
+      }).catch(() => {
+        // 同上
+      })
+    } catch {
+      // titling optional — never break the turn
     }
   }
 
@@ -970,12 +1002,16 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
         } catch {
           // 形状被平台校验拒绝（协议演进）→ 降级为只有标题，绝不挡回合
         }
-        // ② 首条自动标题（会话切换后重置）
+        // ② 首条自动标题（会话切换后重置）。0.9.18：粘贴开头的提交从
+        // spill 文件取内容做标题——"[粘贴 8KB → @.dsh-kiro/paste/pas"这种
+        // 标题让 difyaas 部署会话在 /chat 列表里根本找不到。
         if (!titleEmitted) {
-          const clipped = trimmed.replace(/\s+/gu, ' ').trim().slice(0, 30)
+          const derived = deriveTitleFromSubmission(trimmed) ?? trimmed.replace(/\s+/gu, ' ').trim().slice(0, 30)
           try {
-            session.append('session/title', { title: clipped })
+            session.append('session/title', { title: derived })
             titleEmitted = true
+            sessionFirstUser = trimmed
+            sessionFirstTitle = derived
           } catch {
             // 标题是锦上添花
           }
