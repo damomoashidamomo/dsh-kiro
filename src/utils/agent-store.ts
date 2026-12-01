@@ -141,6 +141,8 @@ export interface EngineBinding {
 interface AgentEnginesFile {
   bindings?: Record<string, { engine?: string; toolEngine?: string }>
   defaults?: { agent?: string }
+  /** 0.9.17：`/agent swap` 的落点——启动时自动加载上次使用的 agent。 */
+  lastUsed?: { agent?: string }
 }
 
 function userEnginesFile(): string {
@@ -234,5 +236,25 @@ export function getDefaultAgent(cwd: string): string | undefined {
 export function setDefaultAgent(_cwd: string, name: string): void {
   const doc = readEnginesDoc(userEnginesFile())
   doc.defaults = { ...(doc.defaults ?? {}), agent: name }
+  writeEnginesFile(doc)
+}
+
+/**
+ * 0.9.17：上次使用的 agent（`/agent swap` 落点，用户级全局）。启动优先级：
+ * `--agent` 显式指定 > lastUsed > defaults.agent（set-default 兜底）。
+ */
+export function getLastUsedAgent(): string | undefined {
+  const agent = readEnginesDoc(userEnginesFile()).lastUsed?.agent
+  return typeof agent === 'string' && agent.trim() !== '' ? agent : undefined
+}
+
+/** 记录/清除上次使用的 agent（swap default 时清除）。 */
+export function setLastUsedAgent(name: string | undefined): void {
+  const doc = readEnginesDoc(userEnginesFile())
+  if (name === undefined || name.trim() === '') {
+    delete doc.lastUsed
+  } else {
+    doc.lastUsed = { agent: name }
+  }
   writeEnginesFile(doc)
 }

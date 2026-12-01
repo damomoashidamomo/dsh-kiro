@@ -63,3 +63,10 @@ export declare function clearEngineBinding(cwd: string, name: string): boolean;
 export declare function getDefaultAgent(cwd: string): string | undefined;
 /** 设置启动默认 agent（固定写用户级文件）。 */
 export declare function setDefaultAgent(_cwd: string, name: string): void;
+/**
+ * 0.9.17：上次使用的 agent（`/agent swap` 落点，用户级全局）。启动优先级：
+ * `--agent` 显式指定 > lastUsed > defaults.agent（set-default 兜底）。
+ */
+export declare function getLastUsedAgent(): string | undefined;
+/** 记录/清除上次使用的 agent（swap default 时清除）。 */
+export declare function setLastUsedAgent(name: string | undefined): void;

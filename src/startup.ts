@@ -21,6 +21,7 @@ import {
   type AppExit,
 } from './dsh-adapter/platform'
 import { readFileSync, statSync } from 'node:fs'
+import { getLastUsedAgent } from './utils/agent-store'
 import { join, resolve } from 'node:path'
 import { banner, resetPalette, colorLevel } from './theme/palette'
 import { splashMark } from './theme/banner'
@@ -190,6 +191,9 @@ export function readStartup(program: Command): KiroStartup {
   // 默认 agent：优先读 dsh-kiro 私有的 .dsh-kiro/agent-engines.json（set-default
   // 的落点），兼容回退 settings.json 的 agent 键。显式 --agent 仍然最优先。
   const settingsAgent = readDefaultAgent(opts.cwd ?? process.cwd())
+  // 0.9.17：上次使用的 agent（/agent swap 落点，用户级全局）——比 set-default
+  // 兜底更优先；显式 --agent 仍然最优先。
+  const lastUsedAgent = getLastUsedAgent()
 
 
 /** 默认 agent：.dsh-kiro/agent-engines.json 的 defaults.agent，兼容回退 settings.json。 */
@@ -221,7 +225,7 @@ function readDefaultAgent(cwd: string): string | undefined {
     deleteSessionId: opts.deleteSession,
     sessionSource: opts.sessionSource,
     listModels: opts.listModels === true,
-    agent: opts.agent ?? settingsAgent,
+    agent: opts.agent ?? lastUsedAgent ?? settingsAgent,
     workspaceDir: opts.cwd,
     model: opts.model,
     effort: opts.effort,

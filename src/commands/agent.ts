@@ -14,7 +14,7 @@ import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { agentDirs, agentTemplate, clearEngineBinding, createAgent, deleteAgent, findAgent, getEngineBinding, listAgents, renameAgent, setDefaultAgent, setEngineBinding, validateAgentFile } from '../utils/agent-store'
+import { agentDirs, agentTemplate, clearEngineBinding, createAgent, deleteAgent, findAgent, getEngineBinding, getLastUsedAgent, listAgents, renameAgent, setDefaultAgent, setEngineBinding, setLastUsedAgent, validateAgentFile } from '../utils/agent-store'
 import { tokenizeArgs } from '../utils/args'
 import { applyAgentPreset } from '../utils/agent-apply'
 
@@ -138,6 +138,8 @@ export const agentCommand: CommandDefinition = {
           personaSvc?.set?.({ name: undefined, prompt: undefined, tools: undefined })
           const controller = serviceOf<{ patchAgent?: (patch: Record<string, unknown>) => void }>(agent, 'kiroController')
           controller?.patchAgent?.({ activeAgent: 'default' })
+          // 0.9.17：切回 default 同样记录——下次启动不自动加载任何 agent
+          setLastUsedAgent(undefined)
           return { kind: 'success', text: '✔ 已切回 default（无预设：人设/工具过滤已清除，引擎保持现状）' }
         }
         // Honest subset: apply the preset's declared provider/model/effort to
@@ -180,6 +182,8 @@ export const agentCommand: CommandDefinition = {
             }, 0)
           },
         })
+        // 0.9.17：记录"上次使用"，启动时自动加载（优先级 --agent > lastUsed > set-default）
+        setLastUsedAgent(target)
         const lines = [`已切换到 agent「${target}」（${match.source} 级）：`]
         lines.push(applied.length > 0 ? `  ${applied.join(' · ')}` : '  未声明模型/档位，保持现状。')
         if (typeof preset.prompt === 'string' && preset.prompt !== '') {
