@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  0.9.20 修「工具调用后回合必死」（DSH 0.2.2 pi-ai 1.3.0 协议对齐）：',
+        '        - pi-ai 1.3.0 要求工具结果是一等 role:tool 消息；旧的"user 消息内嵌',
+        '          tool-result 块"被 DeepSeek Messages 投影拒绝——每次工具调用后的',
+        '          第二次模型请求必死（cannot represent user/tool-result content）',
+        '        - kiro-loop 线格式改为展开独立 role:tool 消息（toolCallId + source',
+        '          kind tool + isError）；真实模型端到端探针通过（read 工具 → 回读',
+        '          文件内容正确，0 次 cannot represent）',
         '  0.9.19 对齐 DSH 0.2.2-rc.5（host 大版本升级配套）：',
         '        - 平台依赖 0.1.2-rc.1 → 0.2.2-rc.5（cordis ^4.1.0）：三个被 host',
         '          禁用的 profile 插件（user-questions/tool-skill/file-reference-local）',

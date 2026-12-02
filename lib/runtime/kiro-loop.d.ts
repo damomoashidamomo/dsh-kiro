@@ -169,7 +169,14 @@ export declare class KiroLoopDriver {
     private maybeCompact;
     /** One extra LLM call that summarizes the head of the history. */
     private summarize;
-    /** Project the local history into wire messages (text + tool calls/results). */
+    /**
+     * Project the local history into wire messages (text + tool calls/results).
+     *
+     * 0.9.20：pi-ai 1.3.0（DSH 0.2.2）要求工具结果是一等 `role: 'tool'` 消息
+     * （toolCallId + source.kind 'tool'）——旧的"user 消息里嵌 tool-result 块"
+     * 会被 DeepSeek Messages 投影拒绝（"cannot represent user/tool-result
+     * content"），回合在第一次工具调用之后必死。此处改为展开成独立的 tool 消息。
+     */
     private wireMessages;
 }
 /** Read the sidecar log's events (oldest first); missing file -> empty. */
