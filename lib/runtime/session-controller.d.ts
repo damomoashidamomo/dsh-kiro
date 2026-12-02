@@ -13,6 +13,32 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 export type { ApprovalPattern } from './trust-store';
+/**
+ * dsh-kiro 的内部事件联合（0.9.19）：host 0.2.2 把 `assistant/chunk` 从持久
+ * 事件联合移除（改为纯瞬态），而我们的流式投影正需要它；再加上 turn/effort、
+ * effort/pinned 两个自有瞬态事件。持久化过滤（persisted set）不受影响。
+ */
+export type KiroInternalEvent = {
+    readonly type: 'assistant/chunk';
+    readonly seq: number;
+    readonly time?: number;
+    readonly data: {
+        chunk: unknown;
+    };
+} | {
+    readonly type: 'turn/effort';
+    readonly seq: number;
+    readonly data: {
+        effort?: string;
+    };
+} | {
+    readonly type: 'effort/pinned';
+    readonly seq: number;
+    readonly data: {
+        effort?: string;
+    };
+};
+export type KiroSessionEvent = SessionEvent | KiroInternalEvent;
 import { type ApprovalPattern } from './trust-store';
 import type { AgentStatusSnapshot, ApprovalChoice, ApprovalRequestUi, OverlayKind, PickerItem, QuestionChoice, QuestionRequestUi, SessionRenderState } from './types';
 /** Subscriber callback when the render state changes. */
@@ -242,7 +268,7 @@ export declare class SessionController {
      * the same durable shapes the platform loop emits, so the projection and
      * UI render identically for both drivers).
      */
-    ingestEvent(event: SessionEvent): void;
+    ingestEvent(event: KiroSessionEvent): void;
     private lastAssistantDelta;
     private lastAssistantDeltaMs;
     private applyEvent;

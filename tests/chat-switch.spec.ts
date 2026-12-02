@@ -20,8 +20,10 @@ function agentWith(switchTo?: (target: string | undefined) => Promise<{ ok: bool
 const run = (agent: unknown, rawInput: string) =>
   chatCommand.handler({ agent, rawInput } as never)
 
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
+
 describe('/chat session switching', () => {
-  it('resume <id> delegates to the switch service', async () => {
+  it('resume <id> delegates to the switch service (deferred, 0.9.19)', async () => {
     const calls: Array<string | undefined> = []
     const result = await run(
       agentWith(async (target) => {
@@ -30,9 +32,11 @@ describe('/chat session switching', () => {
       }),
       'resume session-abc',
     )
-    expect(calls).toEqual(['session-abc'])
+    // 0.9.19：切换延后到命令收尾之后（host command/done 所有权），先立即回执
     expect(result.kind).toBe('success')
-    expect(result.text).toContain('session-abc')
+    expect(result.text).toContain('正在恢复会话')
+    await tick()
+    expect(calls).toEqual(['session-abc'])
   })
 
   it('resume without an id shows usage plus recent sessions hint', async () => {
@@ -42,7 +46,7 @@ describe('/chat session switching', () => {
     expect(result.text).toContain('无需重启')
   })
 
-  it('new opens a fresh session through the service', async () => {
+  it('new opens a fresh session through the service (deferred, 0.9.19)', async () => {
     const calls: Array<string | undefined> = []
     const result = await run(
       agentWith(async (target) => {
@@ -51,8 +55,10 @@ describe('/chat session switching', () => {
       }),
       'new',
     )
-    expect(calls).toEqual([undefined])
     expect(result.kind).toBe('success')
+    expect(result.text).toContain('正在开启新会话')
+    await tick()
+    expect(calls).toEqual([undefined])
   })
 
   it('reports cleanly when the service is unavailable', async () => {
@@ -61,13 +67,22 @@ describe('/chat session switching', () => {
     expect(result.text).toContain('不可用')
   })
 
-  it('surfaces a failed switch as an error', async () => {
-    const result = await run(
-      agentWith(async () => ({ ok: false, message: '切换失败：no such session' })),
-      'resume session-missing',
-    )
-    expect(result.kind).toBe('error')
-    expect(result.text).toContain('no such session')
+  it('surfaces a failed switch via the controller (deferred, 0.9.19)', async () => {
+    const pushed: string[] = []
+    const agent = {
+      ctx: {
+        get: (name: string): unknown => {
+          if (name === 'kiroSessionSwitch') return { switchTo: async () => ({ ok: false, message: '切换失败：no such session' }) }
+          if (name === 'kiroController') return { pushSystem: (text: string): void => { pushed.push(text) } }
+          return undefined
+        },
+      },
+    }
+    const result = await run(agent, 'resume session-missing')
+    // 延后切换：命令本身先成功回执，失败通过 controller 系统消息浮出
+    expect(result.kind).toBe('success')
+    await tick()
+    expect(pushed.some((text) => text.includes('no such session'))).toBe(true)
   })
 })
 

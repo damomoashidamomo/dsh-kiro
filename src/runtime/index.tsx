@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads'
 import { render } from 'ink'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString, installModelSelection } from '../dsh-adapter/platform'
-import type { Agent, AgentHandle, AgentSetup, ModelSelection, ModelSelectionRef } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentSetup, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, SessionId } from '../dsh-adapter/platform'
 import { readFileSync } from 'node:fs'
 import { parseCommand } from '../dsh-adapter/platform'
@@ -105,7 +105,9 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   const controller = new SessionController()
   // Model selection + reasoning-effort state live in mount scope so both
   // the agent-scoped setup and the TUI submit path share one source.
-  const selected: ModelSelectionRef = { current: selection, assembled: undefined }
+  // 0.9.19：host 0.2.2 移除 ModelSelectionRef（装配通知改为投影 install 自己做），
+  // 我们只需要自己的选择引用供 kiro-loop / 关键词升档使用。
+  const selected: { current: ModelSelection | undefined } = { current: selection }
   let agentCtxRef: unknown
   // Reasoning-effort control (habits analysis B-plan): /effort sets a
   // manual level (persisted via agentDefaultModel); prompts with
@@ -193,7 +195,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
 
   const setupAgent: AgentSetup = (agentCtx) => {
       agentCtxRef = agentCtx
-      installModelSelection(agentCtx, selected)
+      installModelSelection(agentCtx)
       // kiro-style tool-permission panel: answer the platform's
       // `approval/request` waterfall (dsh-user-approval). Registered on the
       // agent scope so only this agent's questions reach the TUI. The event's
@@ -517,7 +519,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   ;(globalThis as { __kiroAgentInject?: (text: string) => void }).__kiroAgentInject = (text) => {
     agentRef.current?.inject(createUserMessage({
       content: [{ type: 'text', text }],
-      source: { kind: 'plugin', plugin: 'kiro-agent' },
+      source: { kind: 'system-prompt' },
     }))
   }
 
@@ -976,7 +978,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
       if (block !== '') {
         agentRef.current?.inject(createUserMessage({
           content: [{ type: 'text', text: block }],
-          source: { kind: 'plugin', plugin: 'kiro-knowledge' },
+          source: { kind: 'system-prompt' },
         }))
       }
     }
@@ -999,7 +1001,10 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
             role: 'user',
             id: `kiro-u-${Date.now()}`,
           })
-        } catch {
+        } catch (appendError) {
+          if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
+            process.stderr.write(`[dbg] user/message append failed: ${appendError instanceof Error ? appendError.message : String(appendError)}\n`)
+          }
           // 形状被平台校验拒绝（协议演进）→ 降级为只有标题，绝不挡回合
         }
         // ② 首条自动标题（会话切换后重置）。0.9.18：粘贴开头的提交从

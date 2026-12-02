@@ -219,7 +219,9 @@ export function apply(ctx: Context): void {
 
   let handlerCounter = 0
   const nextHandlerId = (point: HookPoint): string => `kiro:${point}:${++handlerCounter}`
-  const PLUGIN_SOURCE = { kind: 'plugin', plugin: 'kiro-hooks' } as const
+  // 0.9.19：MessageSource 联合在新 host 去掉了通用 'plugin' 类——hook 注入的
+  // 本质是模型可见上下文，用 'system-prompt' 语义等价。
+  const PLUGIN_SOURCE = { kind: 'system-prompt' } as const
 
   /** The last open turn number, or 0 without an agent (audit pairing). */
   const lastTurn = (agent: { session: unknown } | undefined): number => {

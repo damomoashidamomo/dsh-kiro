@@ -18,6 +18,18 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 export type { ApprovalPattern } from './trust-store'
 import { classifyTurnFailure, type TurnFailureLike } from './turn-failure'
+
+/**
+ * dsh-kiro 的内部事件联合（0.9.19）：host 0.2.2 把 `assistant/chunk` 从持久
+ * 事件联合移除（改为纯瞬态），而我们的流式投影正需要它；再加上 turn/effort、
+ * effort/pinned 两个自有瞬态事件。持久化过滤（persisted set）不受影响。
+ */
+export type KiroInternalEvent =
+  | { readonly type: 'assistant/chunk'; readonly seq: number; readonly time?: number; readonly data: { chunk: unknown } }
+  | { readonly type: 'turn/effort'; readonly seq: number; readonly data: { effort?: string } }
+  | { readonly type: 'effort/pinned'; readonly seq: number; readonly data: { effort?: string } }
+
+export type KiroSessionEvent = SessionEvent | KiroInternalEvent
 import {
   loadProjectApprovals,
   loadProjectPatterns,
@@ -262,7 +274,7 @@ export class SessionController {
       // identity — a legit new chunk is always a new object.
       this.unsubscribeStream = onStream('agent/assistant-stream', ({ frame }) => {
         if (frame?.type === 'chunk' && frame.chunk !== undefined) {
-          this.applyEvent({ type: 'assistant/chunk', seq: 0, data: { chunk: frame.chunk } } as SessionEvent)
+          this.applyEvent({ type: 'assistant/chunk', seq: 0, time: Date.now(), data: { chunk: frame.chunk } })
         }
       })
     }
@@ -803,14 +815,14 @@ export class SessionController {
    * the same durable shapes the platform loop emits, so the projection and
    * UI render identically for both drivers).
    */
-  ingestEvent(event: SessionEvent): void {
+  ingestEvent(event: KiroSessionEvent): void {
     this.applyEvent(event)
   }
 
   private lastAssistantDelta = ''
   private lastAssistantDeltaMs = 0
 
-  private applyEvent(event: SessionEvent): void {
+  private applyEvent(event: KiroSessionEvent): void {
     this.refreshContextUsage()
     this.refreshPermissionPreset()
     switch (event.type) {
@@ -823,19 +835,17 @@ export class SessionController {
         this.publish()
         return
       }
-      case 'effort/pinned' as never: {
+      case 'effort/pinned': {
         // 0.9.16：手动档位 pin（/effort 或 ` 快捷键）。undefined = 回到默认。
-        const pinData = (event as unknown as { data?: { effort?: unknown } }).data
-        this.pinnedEffort = typeof pinData?.effort === 'string' && pinData.effort !== '' ? pinData.effort : undefined
+        this.pinnedEffort = typeof event.data.effort === 'string' && event.data.effort !== '' ? event.data.effort : undefined
         this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: this.pinnedEffort } }
         this.publish()
         break
       }
-      case 'turn/effort' as never: {
+      case 'turn/effort': {
         // 0.9.15：本回合生效的思考档位（kiro-loop 在每次模型请求前广播）。
         // `turn/effort` 是 dsh-kiro 自有事件，不在平台的 SessionEvent 联合里。
-        const effortData = (event as unknown as { data?: { effort?: unknown } }).data
-        const level = typeof effortData?.effort === 'string' ? effortData.effort : undefined
+        const level = typeof event.data.effort === 'string' ? event.data.effort : undefined
         this.turnEffort = level !== undefined && level !== '' ? level : undefined
         this.stateValue = { ...this.state, agent: { ...this.state.agent, effort: this.turnEffort } }
         this.publish()
@@ -971,7 +981,7 @@ export class SessionController {
         return
       }
       case 'tool/result': {
-        const data = event.data as {
+        const data = event.data as unknown as {
           message: { content: { type?: string; toolCallId?: string }[] }
           error?: { name: string; code: string }
         }
@@ -1035,7 +1045,7 @@ export class SessionController {
         return
       }
       case 'user/message': {
-        const data = event.data as { content?: unknown[]; source?: { kind?: string } }
+        const data = event.data as unknown as { content?: unknown[]; source?: { kind?: string } }
         // Only what the user actually typed/attached: platform-injected
         // notices (compaction summaries, queue texts) use other source kinds.
         if (data.source?.kind !== 'user') return
