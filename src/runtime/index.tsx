@@ -157,6 +157,16 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     controller.ingestEvent({ type: 'effort/pinned', seq: 0, data: { effort: level } } as never)
   }
 
+  // 0.9.19：host 0.2.2 里 settings 不再能从 agent 作用域 get（agentDefaultModel
+  // 是通过 ownerContext.inject 注入的）——运行时把 settings 转发为 kiroSettings，
+  // 命令层（/model /effort /doctor）从 agent 作用域即可解析。
+  ctx.inject(['settings'], (settingsService) => {
+    const typed = settingsService as { get?: (ns: string) => unknown }
+    ctx.provide('kiroSettings', {
+      get: (ns: string): unknown => typed.get?.(ns),
+    })
+  })
+
   // The live agent behind the TUI. Session switching (/chat resume, /chat new)
   // swaps it WITHOUT unmounting Ink — every closure below reads the ref so
   // submissions, cancels, flushes, and steering always target the CURRENT agent.

@@ -40,7 +40,7 @@ function servicesOf(agentCtx: unknown): Services | undefined {
   // heuristic (marked inferred — /effort probe verifies the real gateway).
   let levels: EffortLevels | undefined
   try {
-    const settings = get.call(ctx, 'settings') as { get?: (ns: string) => unknown } | undefined
+    const settings = (get.call(ctx, 'kiroSettings') ?? get.call(ctx, 'settings')) as { get?: (ns: string) => unknown } | undefined
     const piAi = settings?.get?.('llm-pi-ai')
     levels = resolveEffortLevels(piAi as never, provider, model)
   } catch {

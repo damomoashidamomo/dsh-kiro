@@ -128,7 +128,10 @@ export const modelCommand: CommandDefinition = {
   handler: async ({ agent, rawInput }) => {
     const parsed = parseModel(rawInput)
     const ctx = (agent as unknown as { ctx?: unknown }).ctx
-    const settings = serviceOf<{ get?: (ns: string) => unknown }>(ctx, 'settings')
+    // 0.9.19：host 0.2.2 下 agent 作用域 get('settings') 拿不到——优先走
+    // 运行时转发的 kiroSettings
+    const settings = serviceOf<{ get?: (ns: string) => unknown }>(ctx, 'kiroSettings')
+      ?? serviceOf<{ get?: (ns: string) => unknown }>(ctx, 'settings')
     const piAi = settings?.get !== undefined
       ? settings.get('llm-pi-ai') as PiAiConfig | undefined
       : undefined
@@ -148,7 +151,10 @@ export const modelCommand: CommandDefinition = {
       ) {
         return {
           kind: 'error',
-          text: 'model picker: settings / agentDefaultModel / kiroController are not available',
+          text: [
+            'model picker: 模型目录在新 host（DSH 0.2.2）下暂不可用（settings 服务迁移跟踪中）。',
+            '直接指定即可：/model <provider/model>，例如 /model glm-codingplan/glm-5.3',
+          ].join('\n'),
         }
       }
       const items = buildModelItems(piAi, defaultModel.currentSelection())
