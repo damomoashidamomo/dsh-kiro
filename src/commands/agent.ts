@@ -53,6 +53,7 @@ function flagValue(args: readonly string[], flag: string): string | undefined {
 
 /** 中文子命令别名 — 输入法下打中文比记英文拼写自然。 */
 const ALIASES: Record<string, string> = {
+  default: 'swap', // `/agent default` = `/agent swap default`（切回无预设）
   生成: 'generate',
   列表: 'list',
   切换: 'swap',
@@ -72,7 +73,10 @@ function parseSubcommand(input: string): { name: string; args: string[] } {
   // Quote-aware: --prompt "多词 文本" must arrive as ONE token without quotes.
   const tokens = tokenizeArgs(trimmed)
   const name = ALIASES[tokens[0] ?? ''] ?? tokens[0] ?? 'list'
-  return { name, args: tokens.slice(1) }
+  const args = tokens.slice(1)
+  // `/agent default` 是 `/agent swap default` 的完整形式——别名补上参数
+  if (tokens[0]?.toLowerCase() === 'default' && args.length === 0) args.push('default')
+  return { name, args }
 }
 
 /** Bridge for the /agent option menu (shadow-proxy-free list access). */
@@ -366,7 +370,7 @@ export const agentCommand: CommandDefinition = {
           ].join('\n'),
         }
       case 'help':
-        return { kind: 'success', text: '/agent <list|show|swap|create|edit|delete|rename|set-default|set-engine|clear-engine|validate|generate|schema|help> [name]\n  支持中文别名：生成/列表/切换/新建/编辑/删除/重命名/校验/查看\n  引擎绑定存于 .dsh-kiro/agent-engines.json（与 kiro-cli 完全隔离）' }
+        return { kind: 'success', text: '/agent <list|show|swap|default|create|edit|delete|rename|set-default|set-engine|clear-engine|validate|generate|schema|help> [name]\n  default = 切回无预设（上次使用的记录同步清除，下次启动不再自动加载）\n  支持中文别名：生成/列表/切换/新建/编辑/删除/重命名/校验/查看\n  引擎绑定存于 .dsh-kiro/agent-engines.json（与 kiro-cli 完全隔离）' }
       default:
         return { kind: 'success', text: `unknown subcommand: ${sub}. Try /agent help.` }
     }
