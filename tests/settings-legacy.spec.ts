@@ -70,3 +70,28 @@ describe('parseLlmPiAiSection (0.9.22 legacy settings reader)', () => {
     expect(parseLlmPiAiSection('')).toBeUndefined()
   })
 })
+
+describe('reasoningEfforts declaration capture (0.9.20 effort dial)', () => {
+  it('collects the declared effort keys per model', () => {
+    const yaml = [
+      'llm-pi-ai:',
+      '  providers:',
+      '    glm-codingplan:',
+      '      models:',
+      '        - id: glm-5.3-flash',
+      '          reasoningEfforts:',
+      '            low: low',
+      '            high: high',
+      '            max: max',
+      '          name: glm-5.3-flash',
+      '        - id: glm-4.5',
+      '          reasoningEfforts:',
+      '            high: high',
+    ].join('\n')
+    const parsed = parseLlmPiAiSection(yaml)
+    const models = parsed?.providers['glm-codingplan']?.models ?? []
+    expect(models[0]?.reasoningEfforts).toEqual(['low', 'high', 'max'])
+    expect(models[0]?.name).toBe('glm-5.3-flash')
+    expect(models[1]?.reasoningEfforts).toEqual(['high'])
+  })
+})

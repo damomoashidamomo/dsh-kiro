@@ -24,6 +24,7 @@ import type { KiroStartup } from '../startup'
 import { createApprovalAnswerer } from './approval-answerer'
 import { createQuestionAnswerer } from './question-answerer'
 import { composeKiroSystemPrompt } from './system-prompt'
+import { readLlmPiAiCatalog } from '../utils/settings-legacy'
 import { deriveTitleFromSubmission, summarizeTitleViaLlm } from './session-title'
 import {
   collectNonInteractiveReport,
@@ -120,6 +121,8 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     lastAuto: undefined as string | undefined,
     capabilityWarned: new Set<string>(),
     declaredLevels(providerName: string, modelId: string): readonly string[] | undefined {
+      // 0.9.20：host 0.2.2 的 settings 服务迁移后，settings.yaml 的声明读不到
+      // （get('llm-pi-ai') → undefined）——回退读 legacy 文件里的 providers 段。
       try {
         const settings = ctx.get('settings') as { get?: (ns: string) => unknown } | undefined
         const piAi = settings?.get?.('llm-pi-ai') as {
@@ -130,9 +133,10 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
           return Object.keys(entry.reasoningEfforts)
         }
       } catch {
-        // settings unavailable: treat as undeclared
+        // settings unavailable: fall through to the legacy document reader
       }
-      return undefined
+      const legacy = readLlmPiAiCatalog()?.providers?.[providerName]?.models?.find((m) => m.id === modelId)
+      return legacy?.reasoningEfforts
     },
     setManual(level: string): void {
       this.manual = level

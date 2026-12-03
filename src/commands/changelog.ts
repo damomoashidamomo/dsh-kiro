@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  0.9.23 修「思考档位声明读不到」（DSH 0.2.2 配套补全）：',
+        '        - settings 服务迁移后 reasoningEfforts 声明读不到 → ` 循环与关键词',
+        '          升档对 glm 等模型全部显示"跳过本模型未声明的档位"',
+        '        - legacy settings 解析器扩展：捕获每个模型的 reasoningEfforts 声明，',
+        '          declaredLevels 回退链接入（settings 服务 → legacy 文件）',
+        '        - ⚠ 另一现象说明：read 工具 "outside allowed roots" = 工作区沙箱',
+        '          按设计限制（工作区外文件请用 @ 引用，或从目标目录启动 dsh）',
         '  0.9.22 修「/model 列表空」（DSH 0.2.2 settings.yaml 迁移配套）：',
         '        - 新 host 把 settings.yaml 改名 .imported 并只迁移部分段——',
         '          llm-pi-ai providers 段没有迁进新配置树，/model 列表变空',

@@ -17,6 +17,8 @@ import { join } from 'node:path'
 export interface LegacyProviderModel {
   readonly id: string
   readonly name?: string
+  /** 档位声明（reasoningEfforts 映射的键，如 low/high/max）。 */
+  readonly reasoningEfforts?: readonly string[]
 }
 
 export interface LegacyProvider {
@@ -68,14 +70,14 @@ export function parseLlmPiAiSection(yaml: string): LegacyLlmPiAi | undefined {
   const providers: Record<string, LegacyProvider> = {}
   let route: string | undefined
   let inModels = false
-  let currentModel: { id: string; name?: string } | undefined
+  let currentModel: { id: string; name?: string; reasoningEfforts?: readonly string[] } | undefined
 
-  const pushModel = (routeKey: string, model: { id: string; name?: string }): void => {
+  const pushModel = (routeKey: string, model: { id: string; name?: string; reasoningEfforts?: readonly string[] }): void => {
     const provider = providers[routeKey]
     if (provider === undefined) return
     providers[routeKey] = { ...provider, models: [...provider.models, model] }
   }
-  const replaceLastModel = (routeKey: string, model: { id: string; name?: string }): void => {
+  const replaceLastModel = (routeKey: string, model: { id: string; name?: string; reasoningEfforts?: readonly string[] }): void => {
     const provider = providers[routeKey]
     if (provider === undefined || provider.models.length === 0) return
     const models = [...provider.models]
@@ -136,7 +138,29 @@ export function parseLlmPiAiSection(yaml: string): LegacyLlmPiAi | undefined {
       continue
     }
     if (inModels) {
-      // models 列表内部：name/续行归属当前 model
+      // models 列表内部：name/续行归属当前 model；reasoningEfforts 是
+      // 档位声明嵌套映射（收集后续更深缩进的 `档位: 档位` 键）
+      if (key === 'reasoningEfforts' && currentModel !== undefined && route !== undefined) {
+        const efforts: string[] = []
+        let j = i + 1
+        let mapIndent = -1
+        for (; j < lines.length; j += 1) {
+          const l = stripComment(lines[j] ?? '')
+          if (l.trim() === '') continue
+          const ind = indentOf(l)
+          if (ind <= indent) break
+          if (mapIndent === -1) mapIndent = ind
+          if (ind < mapIndent) break
+          const kv2 = /^([^:\s][^:]*):\s*(.*)$/u.exec(l.trim())
+          if (kv2 !== null) efforts.push(kv2[1]?.trim() ?? '')
+        }
+        if (efforts.length > 0) {
+          currentModel = { ...currentModel, reasoningEfforts: efforts }
+          replaceLastModel(route, currentModel)
+        }
+        i = j - 1
+        continue
+      }
       if (key === 'name' && currentModel !== undefined && route !== undefined) {
         currentModel = { ...currentModel, name: value }
         replaceLastModel(route, currentModel)

@@ -12,6 +12,8 @@
 export interface LegacyProviderModel {
     readonly id: string;
     readonly name?: string;
+    /** 档位声明（reasoningEfforts 映射的键，如 low/high/max）。 */
+    readonly reasoningEfforts?: readonly string[];
 }
 export interface LegacyProvider {
     readonly displayName?: string;
