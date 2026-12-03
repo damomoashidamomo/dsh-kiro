@@ -22,6 +22,7 @@ import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import type { PickerItem } from '../runtime/types'
 import { contextWindowOf } from '../runtime/model-catalog'
 import type { PiAiConfig } from '../runtime/model-catalog'
+import { readLlmPiAiCatalog } from '../utils/settings-legacy'
 
 interface KiroController {
   patchAgent(snapshot: {
@@ -157,7 +158,12 @@ export const modelCommand: CommandDefinition = {
           ].join('\n'),
         }
       }
-      const items = buildModelItems(piAi, defaultModel.currentSelection())
+      // 0.9.22：settings 服务迁移后 llm-pi-ai 目录取不到时，回退读
+      // settings.yaml(.imported) 的 providers 段
+      const items = buildModelItems(
+        piAi ?? readLlmPiAiCatalog(),
+        defaultModel.currentSelection(),
+      )
       if (items.length === 0) {
         return {
           kind: 'error',

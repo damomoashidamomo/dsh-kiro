@@ -87,7 +87,7 @@ class Tui:
         # Model selection + credentials live at the DSH root: link them through,
         # otherwise the sandbox boots with the catalog default and no API key
         # (llm auth failure — every model call dies).
-        for entry in ('.credentials.yaml', 'settings.yaml', 'llm-deepseek'):
+        for entry in ('.credentials.yaml', 'settings.yaml', 'settings.yaml.imported', 'llm-deepseek'):
             source = os.path.join(real_dsh, entry)
             if os.path.exists(source):
                 target = os.path.join(sandbox_dsh, entry)

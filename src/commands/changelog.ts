@@ -8,6 +8,12 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  0.9.22 修「/model 列表空」（DSH 0.2.2 settings.yaml 迁移配套）：',
+        '        - 新 host 把 settings.yaml 改名 .imported 并只迁移部分段——',
+        '          llm-pi-ai providers 段没有迁进新配置树，/model 列表变空',
+        '        - /model 现在直接从 settings.yaml(.imported) 解析 providers 段',
+        '          作为列表数据源（定向缩进解析，容忍注释/空行/多余键）',
+        '        - 实测：选择器完整列出全部 provider 的模型目录',
         '  0.9.21 /model 交互式列表在新 host 下的降级提示：',
         '        - DSH 0.2.2 的 settings 服务迁移后，模型目录（llm-pi-ai 配置）暂不',
         '          可从命令作用域读取——/model 不带参数时给出引导提示，直接用法',
