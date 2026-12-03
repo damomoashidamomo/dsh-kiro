@@ -23,6 +23,7 @@ import { SessionController } from './session-controller'
 import type { KiroStartup } from '../startup'
 import { createApprovalAnswerer } from './approval-answerer'
 import { createQuestionAnswerer } from './question-answerer'
+import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import { composeKiroSystemPrompt } from './system-prompt'
 import { readLlmPiAiCatalog } from '../utils/settings-legacy'
 import { deriveTitleFromSubmission, summarizeTitleViaLlm } from './session-title'
@@ -104,6 +105,19 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   // The controller is created BEFORE the agent so the agent-scoped listeners
   // registered in `setup` can drive its approval panel immediately.
   const controller = new SessionController()
+
+  // 0.9.24-fix：user-questions 应答器注册在 ROOT ctx（host SDK 桥同款模式）。
+  // 0.2.2 的 scoped waterfall（scopeTarget(agent, agent)）到不了 setup 瞬态
+  // 作用域上的监听器——ask_user 因此 batch 失败。过滤：只应答当前 agent /
+  // 无 agent 的请求；其余放行 next()。
+  ctx.on('user-questions/request', (request: AskUserQuestionRequest, next: () => Promise<AskUserQuestionAnswer>) => {
+    if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
+      const same = request.agent !== undefined && request.agent === agentRef.current
+      process.stderr.write(`[dbg] root listener fired: hasAgent=${request.agent !== undefined} sameAsCurrent=${same}\n`)
+    }
+    if (request.agent !== undefined && request.agent !== agentRef.current) return next()
+    return createQuestionAnswerer(controller)(request)
+  })
   // Model selection + reasoning-effort state live in mount scope so both
   // the agent-scoped setup and the TUI submit path share one source.
   // 0.9.19：host 0.2.2 移除 ModelSelectionRef（装配通知改为投影 install 自己做），
@@ -232,9 +246,8 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
       // kiro-style plan review: answer the platform's `user-questions/request`
       // waterfall (dsh-user-questions) so `exit_plan_mode` (dsh-plan-mode) can
       // put its review to the human instead of failing with NO_PROVIDER.
-      // Agent-scoped like the approval answerer; this bundle DOES depend on
-      // dsh-user-questions, so the typed augmentation applies.
-      agentCtx.on('user-questions/request', createQuestionAnswerer(controller))
+      // The user-questions answerer moved to the ROOT ctx in 0.9.24-fix
+      // (scoped waterfalls never reached setup-scope listeners).
   }
 
   // --resume-id <id> resumes that persisted session; bare --resume picks the
@@ -1005,7 +1018,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     // kiro 循环不经过平台 agent loop，没有这一步，/chat list 永远看不到
     // 对话缩略（0.9.2 只补了标题且仅对新会话首个回合生效）。
     if (loopMode === 'kiro' && !trimmed.startsWith('/')) {
-      const session = (agentRef.current as unknown as { session?: { append?: (type: string, data: unknown) => unknown } } | undefined)?.session
+      const session = (agentRef.current as unknown as { session?: { append?: (type: string, data: unknown, opts?: unknown) => unknown } } | undefined)?.session
       if (session?.append !== undefined) {
         // ① 用户消息（firstUser 缩略与 dsh 引擎回放的共同来源）
         try {
@@ -1014,7 +1027,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
             source: { kind: 'user' },
             role: 'user',
             id: `kiro-u-${Date.now()}`,
-          })
+          }, { surfaceOp: 'append' })
         } catch (appendError) {
           if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
             process.stderr.write(`[dbg] user/message append failed: ${appendError instanceof Error ? appendError.message : String(appendError)}\n`)

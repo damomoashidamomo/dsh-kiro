@@ -106,6 +106,9 @@ function toAnswer(id: string, choice: QuestionChoice): QuestionAnswerLike {
  */
 export function createQuestionAnswerer(ui: QuestionUi): (request: QuestionRequestLike) => Promise<QuestionAnswerLike> {
   return async (request: QuestionRequestLike): Promise<QuestionAnswerLike> => {
+    if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
+      process.stderr.write(`[dbg] question-answerer received ${request.questions.length} question(s), signal=${request.signal?.aborted ?? 'n/a'}\n`)
+    }
     const answers: QuestionAnswerLike['answers'] = []
     for (const item of request.questions) {
       const choice = await ui.openQuestion(toUi(item), request.signal)
