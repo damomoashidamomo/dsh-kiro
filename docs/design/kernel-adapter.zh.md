@@ -2,6 +2,8 @@
 
 > 状态：**已与用户对齐的方向定稿**（2026-11）。本文是所有其他文档的"北极星"：
 > 与本文冲突的旧描述以本文为准。实施排期见文末 P1-P4 与 `docs/backlog.zh.md`。
+> P1-P4 已全部落地（0.8.1~0.9.1）；下一阶段方向见
+> `docs/design/independence-roadmap.zh.md`（独立化路线图，2026-12）。
 
 ## 0. 项目初衷（北极星，用户钦定）
 
@@ -141,6 +143,23 @@ Landlock 内核级沙箱（pi 没有）× 进程内全功能接入（第三方 D
 它们只能 headless 子进程）× 契约测试 + 双适配器（所有人都没有）× 独立数据家
 × kiro-cli 级交互 × 精细化人控审批。对标"**个人可长期持有、跨 DSH 版本
 免疫的 agent 外壳**"——护城河是组合与测试纪律，不是单点功能。
+
+## 8. 后续阶段：独立化路线图（P5+，2026-12）
+
+P1-P4 防的是协议**形状**变化；DSH 0.2.2 升级实证了服务面本身会消失/迁移
+（settings.yaml 改名、scoped 分发改语义、插件行被禁）。下一阶段把契约面
+本身缩小到启动接口 + 厂商线格式两小块：
+
+| 阶段 | 内容 | 消掉的断点类别 |
+|---|---|---|
+| Phase A | ask_user 原生化 + 会话自有存储（sidecar 为主存储） | 会话 schema / scoped 瀑布 / store 所有权（同时修复 L1+L2 已知故障） |
+| Phase B | LLM 原生端口（直连 openai-completions HTTP） | pi-ai 协议 / settings 服务 |
+| Phase C | web_search·fetch / @补全 / 工具 schema 自有化 | host 插件行依赖 |
+| Phase D（暂缓） | 独立启动入口（脱离 dsh 启动器） | —— A+B+C 后再评估 |
+
+详见 `docs/design/independence-roadmap.zh.md`（含独立性判定矩阵、web_search
+选型 A/B、各阶段验收标准）。**各 Port 数据面纪律不变：native 实现是端口的
+第二实现，in-process 降级为回退；审批权永远在内核。**
 
 ---
 

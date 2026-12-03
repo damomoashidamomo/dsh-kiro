@@ -307,3 +307,34 @@ user-questions/approval 瀑布；SessionPort 吸收会话事件与存储；Comma
 命令注册）。收敛工作 = 路线 P1-P3（见 `docs/design/kernel-adapter.zh.md` §6）。
 
 **测试基线：vitest 424 · PTY E2E 64 · LIVE 审计 6+。**
+
+## 2026-12 增量：DSH 0.2.2 升级事件 + 独立化路线图方向
+
+### A. 升级事件（host 0.1.2-rc.1 → 0.2.2-rc.5，cordis 4.1.0 / pi-ai 1.3.0）
+
+适配记录 0.9.19 ~ 0.9.24。实证 **6 类契约断点**：① 插件行被 host 按声明禁用
+（user-questions/tool-skill/file-reference-local）；② 会话事件 schema
+（surfaceOp 必填、assistant/chunk 移出持久联合）；③ pi-ai 1.3.0 线协议
+（工具结果必须 role:tool 消息，否则每次工具调用后回合必死）；④ settings.yaml
+被 dsh-settings 改名 `.imported` 且 llm-pi-ai 段未迁（模型目录/档位声明/
+**路由注册**全丢——修复=迁移 120 行配置进 profile patch + 0.9.22/0.9.23
+legacy 解析器）；⑤ scoped waterfall 交付不到 bundle 作用域（ask_user 挂，
+L1）；⑥ 会话 store 所有权（/chat new 不落盘，L2）。
+
+### B. 定性升级：P1-P4 防形状，不防服务面消失
+
+契约测试/版本门禁/协议容错对 ④⑤⑥ 类（服务本身迁移/分发语义变化/所有权
+模型变化）无能为力。唯一根治 = **缩小契约面本身**。
+
+### C. 下一阶段方向（待批，全文见 docs/design/independence-roadmap.zh.md）
+
+| 阶段 | 内容 | 消掉的断点 |
+|---|---|---|
+| Phase A | ask_user 原生化 + 会话自有存储（sidecar 为主存储） | ②⑤⑥（修复 L1+L2） |
+| Phase B | 原生 LLM 端口（直连 openai-completions HTTP） | ③④ |
+| Phase C | web_search·fetch / @补全 / 工具 schema 自有化 | ① |
+| Phase D | 独立启动入口（**暂缓**） | —— |
+
+独立性判定矩阵（已独立/可独立/不独立）、web_search 选型 A/B、各阶段验收
+标准详见路线图文档。五端口纪律不变：native 是端口的第二实现，in-process
+降级为回退；审批权永远在内核。

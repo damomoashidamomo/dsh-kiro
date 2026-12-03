@@ -9,16 +9,40 @@
 
 ## 待开发（已确认方向，待排期）
 
-### 适配层路线（2026-11 方向定稿，详见 docs/design/kernel-adapter.zh.md）
+### 独立化路线（2026-12 方向规划，详见 docs/design/independence-roadmap.zh.md）
+
+> DSH 0.2.2 升级实证 6 类契约断点（详见路线图 §0）；P1-P4 三件套防形状
+> 不防服务面消失。以下各阶段**每项需用户批准后单独开工**。
 
 | # | 项 | 备注 |
 |---|---|---|
-| P1 | 五口立桩 | LlmPort/ToolsPort/DialogPort/SessionPort/CommandPort 接口定义 + 现有代码改依赖接口（行为零变化）+ 内核禁 import @deepseek-ai/* 的 lint |
-| P2a | **faux 假模型供应商** | pi 模式：PTY 层确定性全链路测试，根除 LIVE 限流抖动——**最优先** |
-| P2b | 协议容错 + 契约测试 | 各 Port 防御解析 + 未知块可见化 + session v3/v4 双读 + DSH 协议假设显式化为契约套件 |
-| P2c | DSH 版本门禁 | openagents 模式：启动检测版本，已知不兼容 fail-closed 拒绝 |
-| P3a | 升级破坏演练 | mock 改协议 → 验证优雅降级不崩 |
-| P3b | headless 备用适配器 | 子进程驱动 dsh headless 的降级逃生舱（无流式/无审批面板）+ 自动降级切换 |
+| **Phase-A1** | ask_user 原生化（kiro-loop 自有工具→直驱面板） | **修复 L1**（ask_user 面板挂：0.2.2 scoped waterfall 交付不到 bundle 监听器，模型降级文字选项）；DialogPort 留 host 回退 |
+| **Phase-A2** | 会话自有存储（sidecar 每会话一文件+索引，/chat 全切自有） | **修复 L2**（/chat new 不落盘：store 所有权拒绝注册）；平台 store 仅 /loop dsh 用 |
+| **Phase-B** | 原生 LLM 端口（直连 openai-completions；SSE+tool_call 累积） | 消 pi-ai 协议断点（role:tool 一类）；配置复用 llm-pi-ai 段形状；DSH_KIRO_LLM=native\|platform 双通道 |
+| **Phase-C1** | web_search/web_fetch 原生工具 | **选型待定**：A=复刻 DeepSeek Search（现有 key）/ B=自选源（SearXNG/Tavily/Brave/DS） |
+| **Phase-C2** | @ 文件补全自有扫描器 | 消 file-reference-local 插件依赖 |
+| **Phase-C3** | 工具 schema 收归自有定义 | 消 tool-skill 插件依赖；模型可见工具面全权自有 |
+| **Phase-D** | 独立启动入口（直连 cordis 自有 boot） | **暂缓**：A+B+C 后再评估（届时留 dsh 启动器已无痛感） |
+
+**当前跟踪的已知故障（Phase A 的直接目标）**：
+
+- **L1**：ask_user 面板不弹（工具报 `Tool batch execution failed`；模型自动
+  降级为文字选项，HITL 缺失）。根因：0.2.2 scoped waterfall（scopeTarget
+  分发）不到 bundle 作用域监听器，setup/root 双注册实测均未触发。
+- **L2**：`/chat new` 会话不落盘（/chat list 看不到、重启丢内容，仅 sidecar
+  有底账）。根因：host 0.2.2 会话 store 所有权——非 store 注册的会话 append
+  被拒（`cannot append outside a SessionStore`）。**临时规避：需要新会话时
+  重启 dsh，少用 /chat new**。
+
+### 适配层路线（2026-11 方向定稿，详见 docs/design/kernel-adapter.zh.md；P1-P4 已全部落地归档）
+
+| # | 项 | 备注 |
+|---|---|---|
+| ~~P1~~ | 五口立桩 | ✅ 0.8.1 落地（ports.ts + 边界 lint + ratchet 0/0） |
+| ~~P2a~~ | faux 假模型供应商 | ✅ 落地（DSH_KIRO_FAUX_LLM，3 个确定性 E2E） |
+| ~~P2b~~ | 协议容错 + 契约测试 | ✅ 落地（chunk 容错+计数；契约套件在 dsh-adapter.spec） |
+| ~~P2c~~ | DSH 版本门禁 | ✅ 落地（version-gate fail-closed + DSH_KIRO_DSH_COMPAT 覆盖） |
+| ~~P3~~ | 升级演练 + headless 备用适配器 | ✅ 0.9.0/0.9.1 落地（自动降级 + headless-llm.ts + runbook） |
 | P4 | 现代化（择机） | TypeBox+AJV 工具 schema / 缓冲工具输出折叠 / 分段输入模型（文本+文件 chip+粘贴 chip） |
 | B-2 | Checkpoint 面板 | /checkpoint 命令存在，overlay 占位；**依据使用数据你不用 checkpoint，优先级最低** |
 | B-5 | 图像生成插件修复 | settings 里 `Qwen-Image-2.0` 是无效模型名（正确为 `Qwen-Image-2512`），且插件发的 OpenAI 格式与网关要求的 `input.prompt` schema 不符——后者是 harness 侧代码，本仓库修不了 |
