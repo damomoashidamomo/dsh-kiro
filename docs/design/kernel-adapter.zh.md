@@ -158,7 +158,11 @@ P1-P4 防的是协议**形状**变化；DSH 0.2.2 升级实证了服务面本身
 | Phase D（暂缓） | 独立启动入口（脱离 dsh 启动器） | —— A+B+C 后再评估 |
 
 详见 `docs/design/independence-roadmap.zh.md`（含独立性判定矩阵、web_search
-选型 A/B、各阶段验收标准）。**各 Port 数据面纪律不变：native 实现是端口的
+选型 A/B、各阶段验收标准）。
+
+subagent 编排方向（自有 delegate 工具 + Claude Code Task 模式，ADR-012）已立项：
+详见 `docs/design/subagent-orchestration.zh.md`；项目主文档（事业计划/决策总账）：
+`docs/design/project-master.zh.md`。**各 Port 数据面纪律不变：native 实现是端口的
 第二实现，in-process 降级为回退；审批权永远在内核。**
 
 ---

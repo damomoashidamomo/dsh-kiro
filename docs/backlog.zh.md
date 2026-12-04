@@ -24,6 +24,14 @@
 | **Phase-C3** | 工具 schema 收归自有定义 | 消 tool-skill 插件依赖；模型可见工具面全权自有 |
 | **Phase-D** | 独立启动入口（直连 cordis 自有 boot） | **暂缓**：A+B+C 后再评估（届时留 dsh 启动器已无痛感） |
 
+### subagent 编排（2026-12-03 方向批准，详见 docs/design/subagent-orchestration.zh.md；ADR-012）
+
+| # | 项 | 备注 |
+|---|---|---|
+| **S1** | delegate 工具 + 子 KiroLoopDriver + 折叠卡片 + /delegate | **规划已提交待审批**：同步委派（Claude Code Task 模式）、独立人格/模型/工具面、同一审批矩阵、回合上限/取消联动、审核者只读预设 |
+| **S2** | 角色卡库 + 并行委派 + 自动审查门 | S1 验证后批准 |
+| **S3** | /team 编排命令 + 后台运行 + 子会话归档 | S2 后批准 |
+
 **当前跟踪的已知故障（Phase A 的直接目标）**：
 
 - **L1**：ask_user 面板不弹（工具报 `Tool batch execution failed`；模型自动
