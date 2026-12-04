@@ -66,6 +66,27 @@ export interface LoopDriverDeps {
      * from the runtime scope left approval requests undeliverable.
      */
     readonly agentCtx?: () => unknown;
+    /** 0.9.25 Phase A1：内核自有 ask_user 的面板通道（直驱 QuestionPanel，
+     *  不经 host user-questions scoped waterfall——0.2.2 交付不到 bundle 监听器）。 */
+    readonly questionUi?: {
+        openQuestion(request: {
+            readonly id: string;
+            readonly header: string | undefined;
+            readonly question: string;
+            readonly detail: string | undefined;
+            readonly options: readonly {
+                readonly label: string;
+                readonly description: string | undefined;
+            }[];
+            readonly approveLabel: string | undefined;
+        }, signal?: AbortSignal): Promise<{
+            kind: 'answer';
+            selected: readonly string[];
+            custom: string | undefined;
+        } | {
+            kind: 'dismissed';
+        }>;
+    };
     /**
      * A1/A2: kiro-loop's OWN approval gate — the same panel, trust store, and
      * scope semantics the platform loop reaches through its waterfall, called
@@ -105,6 +126,12 @@ export declare class KiroLoopDriver {
     /** Tool engine preference (/tools rust|dsh); rust needs engineBinary(). */
     engine: 'dsh' | 'rust';
     workspaceRoot: string;
+    /**
+     * 0.9.25 Phase A2：自有会话存储的会话 id（`.dsh-kiro/sessions/<id>/`）。
+     * 启动/`/chat new` 生成新 id；`/chat resume <id>`（自有）切换；host 会话
+     * id 与其解耦（平台 store 仅 /loop dsh 模式使用）。
+     */
+    kiroSessionId: string;
     constructor(deps: LoopDriverDeps);
     /** Reload `.dsh-kiro/tools.json` (after the user edits the matrix). */
     reloadSettings(): void;
@@ -156,7 +183,18 @@ export declare class KiroLoopDriver {
     private streamWithRetry;
     /** One streaming pass; a silent stream for STALL_MS aborts as a timeout. */
     private streamOnce;
-    /** toolsSettings verdict -> platform execute (or a synthesized refusal). */
+    /**
+     * 0.9.25 Phase C1：内核自有 web_fetch / web_search。web_fetch 抓取 URL 并
+     * 剥离 HTML 标签（截断 8000 字）；web_search 走 DuckDuckGo HTML 端点
+     * （免 key，best-effort）解析前 8 条结果。
+     */
+    private executeWebTool;
+    /**
+     * 0.9.25 Phase A1：内核自有 ask_user——模型提问 → 直驱 QuestionPanel →
+     * 结构化答案返回。不经 host user-questions scoped waterfall（0.2.2 交付
+     * 不到 bundle 监听器，L1 根因）。
+     */
+    private executeAskUser;
     private executeTool;
     /**
      * Execute one round's tool calls. When every call is read-only-safe

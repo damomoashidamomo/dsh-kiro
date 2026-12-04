@@ -36,7 +36,6 @@ class SessionCommandTest(unittest.TestCase):
         self.tui.write('/chat new\r')
         self.assertTrue(self.tui.wait_for('已开启新会话', 30), 'no fresh-session banner')
 
-    @expectedFailure  # DSH 0.2.2 会话懒持久化/store 所有权迁移中（0.9.19 已知项）
     def test_30_resume_without_id_prints_usage(self):
         """/chat resume with no id hints at usage instead of re-listing sessions.
 

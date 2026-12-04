@@ -65,7 +65,6 @@ class SaveLoadTest(unittest.TestCase):
         self.tui.drain(0.8)
         self.assertIn('Usage: /chat save <PATH>', self.tui.visible())
 
-    @expectedFailure  # DSH 0.2.2 会话懒持久化/store 所有权迁移中（0.9.19 已知项）
     def test_20_save_writes_a_self_contained_export(self):
         self.tui.write('/help\r')
         self.tui.drain(1.5)
@@ -79,14 +78,12 @@ class SaveLoadTest(unittest.TestCase):
         self.assertEqual(doc['events'][0]['type'], 'session')
         self.assertEqual(doc['session']['cwd'], self.tui.tmp)
 
-    @expectedFailure  # DSH 0.2.2 会话懒持久化/store 所有权迁移中（0.9.19 已知项）
     def test_30_save_refuses_to_clobber_without_force(self):
         self.tui.write(f'/chat save {self.path}\r')
         self.assertTrue(self.tui.wait_for('文件已存在', 20), 'no --force refusal')
         self.tui.drain(0.6)
         self.assertIn('--force', self.tui.visible())
 
-    @expectedFailure  # DSH 0.2.2 会话懒持久化/store 所有权迁移中（0.9.19 已知项）
     def test_40_load_restores_and_switches(self):
         self.tui.write(f'/chat load {self.path} --no-continue\r')
         self.assertTrue(self.tui.wait_for('恢复会话', 25), 'no load confirmation')

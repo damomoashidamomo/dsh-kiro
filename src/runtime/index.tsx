@@ -25,7 +25,8 @@ import { createApprovalAnswerer } from './approval-answerer'
 import { createQuestionAnswerer } from './question-answerer'
 import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import { composeKiroSystemPrompt } from './system-prompt'
-import { readLlmPiAiCatalog } from '../utils/settings-legacy'
+import { ensureKiroSession, readKiroEvents, readKiroMeta, updateKiroMeta } from '../utils/kiro-sessions'
+import { searchWorkspaceFiles } from '../utils/kiro-file-search'
 import { deriveTitleFromSubmission, summarizeTitleViaLlm } from './session-title'
 import {
   collectNonInteractiveReport,
@@ -39,7 +40,8 @@ import { detectEffortHint, detectEffortSetKeyword, nextEffortLevel, resolveAutoE
 import { KiroLoopDriver, readSidecarEvents } from './kiro-loop'
 import { mergeReplayEvents } from './session-controller'
 import { registerLoopTools } from './loop-tools'
-import { adapterHealthProbe, createHeadlessLlmPort, createInProcessAdapter, detectPlatformVersion, evaluateGate, fauxLlmFromEnv, type LlmPort } from '../dsh-adapter'
+import { adapterHealthProbe, createHeadlessLlmPort, createInProcessAdapter, createNativeLlmPort, createRoutedLlmPort, detectPlatformVersion, evaluateGate, fauxLlmFromEnv, type LlmPort } from '../dsh-adapter'
+import { readLlmPiAiCatalog } from '../utils/settings-legacy'
 import { composeSteeringPrompt } from '../steering/index'
 import type { SteeringFile } from '../steering/loader'
 import { contextWindowOf } from './model-catalog'
@@ -390,7 +392,13 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   if (headlessLlm !== undefined) {
     controller.pushSystem('⚠ 平台 llm 服务不可用——已自动降级为 headless 子进程通道（无流式输出、无审批面板交互；修复平台后重启恢复完整模式）。')
   }
-  const llmPort: LlmPort = fauxLlm ?? headlessLlm ?? adapter.llm
+  // 0.9.25 Phase B：原生 LLM 端口（openai-completions 直连）优先于平台端口；
+  // 不可路由的 provider（如 deepseek-official）回落平台 llm 服务。
+  const routedLlm = createRoutedLlmPort(
+    createNativeLlmPort({ catalog: () => readLlmPiAiCatalog() }),
+    adapter.llm,
+  )
+  const llmPort: LlmPort = fauxLlm ?? headlessLlm ?? routedLlm
   // P3.2 启动契约探针：适配器不健康时如实降级提示（不静默）。
   {
     const probe = adapterHealthProbe({ llm: fauxLlm ?? (ctx as unknown as { llm?: never }).llm, tools: (ctx as unknown as { tools?: never }).tools })
@@ -410,6 +418,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
 
   const loopDriver = new KiroLoopDriver({
     ctx,
+    questionUi: controller,
     llmPort,
     toolsPort: adapter.tools,
     controller: { ingestEvent: (event: never) => controller.ingestEvent(event) },
@@ -632,6 +641,13 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
       return engineSvc?.set?.(u, opts) ?? ''
     } }
     void svc.set(unit, { rust: unit === 'kiro' }).then((msg) => { if (msg !== '') controller.pushSystem(`◇ ${msg}`) })
+    // 0.9.25 Phase A2：boot 会话立即在自有存储登记（meta + session 头事件）——
+    // /chat save|list 在首条消息之前就可用（懒创建会导致空会话不可保存）。
+    try {
+      ensureKiroSession(process.cwd(), loopDriver.kiroSessionId, process.cwd())
+    } catch {
+      // 自有存储不可写不致命——后续 append 仍会尝试
+    }
   }
 
   // Boot-time agent preset: --agent / set-default used to set a LABEL only —
@@ -782,6 +798,32 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   // agent without unmounting Ink. flush + dispose the old agent, resume (or
   // create) through the registry with the SAME setup, rebind, replay history.
   ctx.provide('kiroSessionSwitch', {
+    /** 0.9.25：自有存储——当前 kiro 会话 id。 */
+    ownCurrent(): string | undefined {
+      return loopDriver.kiroSessionId
+    },
+    /** 0.9.25：自有存储——开新会话（重置驱动/转录，生成新 id；不经 host store）。 */
+    ownNew(): string {
+      loopDriver.reset()
+      const id = `session-${randomUUID()}`
+      loopDriver.kiroSessionId = id
+      ensureKiroSession(process.cwd(), id, process.cwd())
+      controller.clearTranscript()
+      return id
+    },
+    /** 0.9.25：自有存储——按 id 恢复（回放事件 + 驱动种子 + 切换 id）。 */
+    ownResume(id: string): { ok: boolean; message: string; total: number } {
+      const events = readKiroEvents(process.cwd(), id)
+      const meta = readKiroMeta(process.cwd(), id)
+      if (meta === undefined || events.length === 0) {
+        return { ok: false, message: `自有存储中没有 ${id}`, total: 0 }
+      }
+      controller.replayEvents(events as never)
+      loopDriver.reset()
+      loopDriver.seed(controller.getState().messages.map((m) => ({ kind: m.kind as string, text: m.text })))
+      loopDriver.kiroSessionId = id
+      return { ok: true, message: `已恢复会话 ${id}（自有存储，回放 ${events.length} 条）。`, total: events.length }
+    },
     async switchTo(target: string | undefined): Promise<{ ok: boolean; message: string }> {
       try {
         const current = agentRef.current
@@ -1044,6 +1086,11 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
             titleEmitted = true
             sessionFirstUser = trimmed
             sessionFirstTitle = derived
+            // 0.9.25 Phase A2：自有存储 meta 记录标题/首条消息（/chat 列表数据源）
+            updateKiroMeta(process.cwd(), loopDriver.kiroSessionId, {
+              title: derived,
+              firstUser: trimmed.slice(0, 120),
+            })
           } catch {
             // 标题是锦上添花
           }
@@ -1108,20 +1155,16 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   // excludes; candidates map into the TUI autocomplete items.
   // The base service type lacks `list` (it ships with the local provider);
   // narrow to the local class the file-reference-local patch row mounts.
-  const fileRefs = ctx.get('fileReferences') as LocalFileReferenceService | undefined
-  const fileSearch = fileRefs?.list !== undefined
-    ? (query: string): Promise<readonly AutocompleteItem[]> => {
-        const timeout = new AbortController()
-        const timer = setTimeout(() => { timeout.abort() }, 4000)
-        return fileRefs.list(agent, query, timeout.signal)
-          .then((candidates) => candidates.map((candidate) => ({
-            insert: formatFileMention(candidate, false) ?? `${candidate.path} `,
-            label: candidate.kind === 'directory' ? `${candidate.path}/` : candidate.path,
-            hint: candidate.kind === 'directory' ? 'dir' : undefined,
-          })))
-          .finally(() => { clearTimeout(timer) })
-      }
-    : undefined
+  // 0.9.25 Phase C2：@ 补全改用自有扫描器（不再依赖 file-reference-local
+  // 插件行——0.2.2 曾因版本声明禁用它）。同步扫描有界（深度 7/上限 30）。
+  const fileSearch = (query: string): Promise<readonly AutocompleteItem[]> => {
+    const items = searchWorkspaceFiles(process.cwd(), query)
+    return Promise.resolve(items.map((item) => ({
+      insert: item.insert,
+      label: item.label,
+      hint: item.hint === 'file' ? undefined : item.hint,
+    })))
+  }
 
   const app = render(
     <App

@@ -28,6 +28,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'n
 import { join } from 'node:path'
 import { loadToolsSettings, verdictFor } from './tool-settings'
 import { toEngineCall, runEngineCall, engineBinary } from '../engine/bridge'
+import { appendKiroEvent, ensureKiroSession, updateKiroMeta } from '../utils/kiro-sessions'
 
 /** Minimal chat message the driver keeps. */
 export interface LoopMessage {
@@ -73,6 +74,18 @@ export interface LoopDriverDeps {
    * from the runtime scope left approval requests undeliverable.
    */
   readonly agentCtx?: () => unknown
+  /** 0.9.25 Phase A1：内核自有 ask_user 的面板通道（直驱 QuestionPanel，
+   *  不经 host user-questions scoped waterfall——0.2.2 交付不到 bundle 监听器）。 */
+  readonly questionUi?: {
+    openQuestion(request: {
+      readonly id: string
+      readonly header: string | undefined
+      readonly question: string
+      readonly detail: string | undefined
+      readonly options: readonly { readonly label: string; readonly description: string | undefined }[]
+      readonly approveLabel: string | undefined
+    }, signal?: AbortSignal): Promise<{ kind: 'answer'; selected: readonly string[]; custom: string | undefined } | { kind: 'dismissed' }>
+  }
   /**
    * A1/A2: kiro-loop's OWN approval gate — the same panel, trust store, and
    * scope semantics the platform loop reaches through its waterfall, called
@@ -96,6 +109,8 @@ const READ_ONLY_TOOLS = new Set([
   // ask_user 是「用户交互」工具（不能改任何东西），弹审批只会挡住它要开的
   // 问答面板——0.7.7 漏了它，导致 ask_user 先弹审批、问题面板出不来。
   'ask_user',
+  // web 工具只读（0.9.25 Phase C1）
+  'web_fetch', 'web_search',
 ])
 const MAX_RETRIES = 3
 const STALL_MS_DEFAULT = 60_000
@@ -127,6 +142,12 @@ export class KiroLoopDriver {
   /** Tool engine preference (/tools rust|dsh); rust needs engineBinary(). */
   engine: 'dsh' | 'rust' = 'dsh'
   workspaceRoot = process.cwd()
+  /**
+   * 0.9.25 Phase A2：自有会话存储的会话 id（`.dsh-kiro/sessions/<id>/`）。
+   * 启动/`/chat new` 生成新 id；`/chat resume <id>`（自有）切换；host 会话
+   * id 与其解耦（平台 store 仅 /loop dsh 模式使用）。
+   */
+  kiroSessionId = `kiro-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
   constructor(private readonly deps: LoopDriverDeps) {}
 
@@ -233,6 +254,17 @@ export class KiroLoopDriver {
       const type = (event as { type?: string }).type
       if (type !== undefined && persisted.has(type)) {
         appendSidecar(this.workspaceRoot, { at: Date.now(), event })
+        // 0.9.25 Phase A2：自有会话存储为主存储（平台 store 仅 /loop dsh 使用）。
+        try {
+          appendKiroEvent(this.workspaceRoot, this.kiroSessionId, {
+            type,
+            seq: (event as { seq?: number }).seq,
+            time: Date.now(),
+            data: (event as { data?: unknown }).data,
+          })
+        } catch {
+          // 自有存储写失败不致命——sidecar 仍有底账
+        }
       }
     }
 
@@ -300,9 +332,71 @@ export class KiroLoopDriver {
     // Agent-parity: a preset-declared tools list filters what the MODEL sees
     // ('*' or absent = everything).
     const personaTools = this.deps.persona?.()?.tools
-    const schemas = personaTools === undefined || personaTools.includes('*')
+    const base = personaTools === undefined || personaTools.includes('*')
       ? allSchemas
       : allSchemas.filter((schema) => personaTools.includes(schema.name))
+    // 0.9.25 Phase A1：内核自有 ask_user（面板直驱）。host 同名工具的执行
+    // 路径在 0.2.2 scoped 瀑布下必挂（L1）——这里以自有 schema 覆盖同名项，
+    // 模型可见形状不变，执行改走内核面板。
+    const NATIVE_ASK_USER = {
+      name: 'ask_user',
+      description: 'Ask the human 1-3 clarifying questions with optional options; returns their selections and/or free text. Use when a decision needs the user before proceeding.',
+      parameters: {
+        type: 'object',
+        properties: {
+          questions: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 3,
+            items: {
+              type: 'object',
+              properties: {
+                question: { type: 'string', description: 'The question to ask.' },
+                options: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      label: { type: 'string', description: 'The selectable answer.' },
+                      description: { type: 'string', description: 'One-line explanation of the option.' },
+                    },
+                    required: ['label'],
+                  },
+                },
+                multiSelect: { type: 'boolean', description: 'Allow selecting multiple options.' },
+              },
+              required: ['question'],
+            },
+          },
+        },
+        required: ['questions'],
+      },
+    }
+    const NATIVE_WEB_TOOLS = [
+      {
+        name: 'web_fetch',
+        description: 'Fetch a public http(s) URL and return its text content (HTML tags stripped, capped ~6000 chars). Use for reading a known page.',
+        parameters: {
+          type: 'object',
+          properties: { url: { type: 'string', description: 'The http(s) URL to fetch.' } },
+          required: ['url'],
+        },
+      },
+      {
+        name: 'web_search',
+        description: 'Web search (DuckDuckGo, keyless best-effort). Returns up to 8 results with title/url/snippet. Use for finding pages, then web_fetch to read one.',
+        parameters: {
+          type: 'object',
+          properties: { query: { type: 'string', description: 'The search query.' } },
+          required: ['query'],
+        },
+      },
+    ]
+    const schemas = [
+      ...base.filter((schema) => schema.name !== 'ask_user' && !schema.name.startsWith('web_')),
+      NATIVE_ASK_USER,
+      ...NATIVE_WEB_TOOLS,
+    ]
     let lastError: unknown
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
       const turnAbort = this.abort!
@@ -388,13 +482,122 @@ export class KiroLoopDriver {
     return { text, toolCalls, finish: effectiveFinish }
   }
 
-  /** toolsSettings verdict -> platform execute (or a synthesized refusal). */
+  /**
+   * 0.9.25 Phase C1：内核自有 web_fetch / web_search。web_fetch 抓取 URL 并
+   * 剥离 HTML 标签（截断 8000 字）；web_search 走 DuckDuckGo HTML 端点
+   * （免 key，best-effort）解析前 8 条结果。
+   */
+  private async executeWebTool(name: 'web_fetch' | 'web_search', args: unknown, callId: string): Promise<{ toolCallId: string; content: string; isError: boolean }> {
+    const a = (args ?? {}) as { url?: unknown; query?: unknown }
+    try {
+      if (name === 'web_fetch') {
+        const url = typeof a.url === 'string' ? a.url : ''
+        if (!/^https?:\/\//u.test(url)) return { toolCallId: callId, content: 'web_fetch 需要 http(s) URL', isError: true }
+        const response = await fetch(url, { headers: { 'user-agent': 'dsh-kiro/1.0' }, signal: this.abort?.signal })
+        const raw = (await response.text()).slice(0, 200_000)
+        const text = raw
+          .replace(/<script[\s\S]*?<\/script>/giu, ' ')
+          .replace(/<style[\s\S]*?<\/style>/giu, ' ')
+          .replace(/<[^>]+>/gu, ' ')
+          .replace(/&nbsp;/giu, ' ')
+          .replace(/&amp;/giu, '&')
+          .replace(/&lt;/giu, '<')
+          .replace(/&gt;/giu, '>')
+          .replace(/\s+/gu, ' ')
+          .trim()
+        return { toolCallId: callId, content: `HTTP ${response.status} · ${text.slice(0, 6000)}${text.length > 6000 ? '…（截断）' : ''}`, isError: false }
+      }
+      const query = typeof a.query === 'string' ? a.query.trim() : ''
+      if (query === '') return { toolCallId: callId, content: 'web_search 需要 query', isError: true }
+      const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; dsh-kiro/1.0)' },
+        signal: this.abort?.signal,
+      })
+      const html = await response.text()
+      const results: string[] = []
+      const re = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gu
+      for (const match of html.matchAll(re)) {
+        const url2 = match[1] ?? ''
+        const title = (match[2] ?? '').replace(/<[^>]+>/gu, '').trim()
+        const snippet = (match[3] ?? '').replace(/<[^>]+>/gu, '').trim()
+        if (url2 !== '') results.push(`${results.length + 1}. ${title}\n   ${url2}\n   ${snippet.slice(0, 200)}`)
+        if (results.length >= 8) break
+      }
+      if (results.length === 0) {
+        return { toolCallId: callId, content: `web_search "${query}"：无结果（搜索引擎不可用或被限流）——建议改用 web_fetch 直接抓取已知 URL。`, isError: false }
+      }
+      return { toolCallId: callId, content: `web_search "${query}" 结果：\n${results.join('\n')}`, isError: false }
+    } catch (error) {
+      return { toolCallId: callId, content: `${name} 失败：${error instanceof Error ? error.message : String(error)}`, isError: true }
+    }
+  }
+
+  /**
+   * 0.9.25 Phase A1：内核自有 ask_user——模型提问 → 直驱 QuestionPanel →
+   * 结构化答案返回。不经 host user-questions scoped waterfall（0.2.2 交付
+   * 不到 bundle 监听器，L1 根因）。
+   */
+  private async executeAskUser(call: { id: string; name: string; arguments: string }, args: unknown): Promise<{ toolCallId: string; content: string; isError: boolean }> {
+    const questions = (args as { questions?: unknown } | null)?.questions
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return { toolCallId: call.id, content: 'ask_user requires questions: [{question, options?: [{label, description}], multiSelect?}]', isError: true }
+    }
+    if (this.deps.questionUi === undefined) {
+      return { toolCallId: call.id, content: 'ask_user: 此环境未接面板（headless）——请直接在消息里回答。', isError: true }
+    }
+    const answers: Array<{ question: string; selected?: readonly string[]; custom?: string; outcome?: string }> = []
+    for (const [index, q] of questions.entries()) {
+      const item = (q ?? {}) as { question?: unknown; options?: unknown; multiSelect?: unknown }
+      const question = typeof item.question === 'string' ? item.question : `问题 ${index + 1}`
+      const rawOptions = Array.isArray(item.options) ? item.options : []
+      const options = rawOptions
+        .filter((o): o is { label?: unknown; description?: unknown } => o !== null && typeof o === 'object')
+        .map((o) => ({
+          label: typeof o.label === 'string' ? o.label : '',
+          description: typeof o.description === 'string' ? o.description : undefined,
+        }))
+        .filter((o) => o.label !== '')
+      const choice = await this.deps.questionUi.openQuestion({
+        id: `ask-${index}`,
+        header: undefined,
+        question,
+        detail: undefined,
+        options,
+        approveLabel: undefined,
+      }, this.abort?.signal)
+      if (choice.kind === 'dismissed') {
+        answers.push({ question, outcome: 'dismissed（用户关闭面板，想直接说话）' })
+        continue
+      }
+      answers.push({
+        question,
+        selected: [...choice.selected],
+        ...(choice.custom !== undefined && choice.custom !== '' ? { custom: choice.custom } : {}),
+      })
+    }
+    return { toolCallId: call.id, content: JSON.stringify({ answers }, undefined, 0), isError: false }
+  }
+
   private async executeTool(call: { id: string; name: string; arguments: string }): Promise<{ toolCallId: string; content: string; isError: boolean }> {
+    // 0.9.25 Phase A1：内核自有 ask_user 优先（面板直驱，不经任何 host 瀑布）。
+    if (call.name === 'ask_user') {
+      let askArgs: unknown = {}
+      try {
+        askArgs = JSON.parse(call.arguments)
+      } catch {
+        askArgs = {}
+      }
+      return await this.executeAskUser(call, askArgs)
+    }
     let args: unknown = {}
     try {
       args = JSON.parse(call.arguments)
     } catch {
       args = {}
+    }
+    // 0.9.25 Phase C1：内核自有 web_fetch / web_search（原生 fetch，不经 ctx.tools）。
+    if (call.name === 'web_fetch' || call.name === 'web_search') {
+      return await this.executeWebTool(call.name, args, call.id)
     }
     const verdict = verdictFor(this.settings, call.name, args)
     if (verdict === 'deny') {

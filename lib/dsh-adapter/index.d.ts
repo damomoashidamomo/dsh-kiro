@@ -29,3 +29,4 @@ export declare function adapterHealthProbe(platform: {
     problems: readonly string[];
 };
 export { createHeadlessLlmPort, serializeTask, HEADLESS_GUARD_ENV } from './headless-llm';
+export { createNativeLlmPort, createRoutedLlmPort, resolveNativeRoute, toOpenAiMessages } from './native-llm';
