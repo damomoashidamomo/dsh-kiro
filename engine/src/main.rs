@@ -444,11 +444,13 @@ struct LandlockPathBeneathAttr {
     pad: u32,
 }
 
-// ─── Audit log (R-7): every mutating action lands in .kiro/engine-audit.jsonl ──
+// ─── Audit log (R-7): every mutating action lands in .dsh-kiro/engine-audit.jsonl ──
+// 1.1.1 修违规：曾写 <工作区>/.kiro/——工作区为 ~ 时直接污染 kiro-cli 的
+// ~/.kiro（0.7.0 解耦铁律违规）。迁回 .dsh-kiro。
 
 fn audit(rw_roots: &[PathBuf], kind: &str, detail: serde_json::Value) {
     let root = match rw_roots.first() { Some(r) => r, None => return };
-    let dir = root.join(".kiro");
+    let dir = root.join(".dsh-kiro");
     if std::fs::create_dir_all(&dir).is_err() {
         return
     }
