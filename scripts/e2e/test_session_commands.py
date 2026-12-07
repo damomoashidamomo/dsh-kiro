@@ -6,7 +6,6 @@ list/clean manage spill files. None of these need a model call.
 
 import os
 import unittest
-from unittest import expectedFailure
 
 from harness import Tui
 

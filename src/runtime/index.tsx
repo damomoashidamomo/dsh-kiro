@@ -797,6 +797,12 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   // In-TUI session switching (/chat resume <id>, /chat new): swap the live
   // agent without unmounting Ink. flush + dispose the old agent, resume (or
   // create) through the registry with the SAME setup, rebind, replay history.
+  // 0.9.26 S1：/delegate 命令的委派通道（用户亲手输入 = 天然授权）
+  ctx.provide('kiroDelegate', {
+    delegate: (args: { task: string; agent?: string; model?: string; max_turns?: number }) =>
+      loopDriver.delegateSub(args),
+  })
+
   ctx.provide('kiroSessionSwitch', {
     /** 0.9.25：自有存储——当前 kiro 会话 id。 */
     ownCurrent(): string | undefined {

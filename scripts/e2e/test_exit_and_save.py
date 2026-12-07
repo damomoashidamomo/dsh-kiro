@@ -13,7 +13,6 @@ import json
 import os
 import shutil
 import unittest
-from unittest import expectedFailure
 
 from harness import Tui
 from screen import Screen

@@ -4,7 +4,7 @@
 > 为什么做成现在这样、接下来往哪走。专项细节分发在文末"文档地图"所列的
 > 专门文档中；本文与其冲突时，以**各专门文档**为准（本文是索引与决策总账）。
 >
-> 最后更新：2026-12-03（subagent 编排立项，见 §5/ADR-012）
+> 最后更新：2026-12-07（subagent S1 落地 1.1.0，见 §5/ADR-012）
 
 ## 0. 项目定位（一句话）
 
@@ -35,7 +35,7 @@
 | ADR-009 | **ask_user 原生化**：内核自有工具直驱问答面板，不经宿主 scoped waterfall | 1.0.0 | ✅ 落地 | independence-roadmap Phase A1 |
 | ADR-010 | **会话自有存储**：<工作区>/.dsh-kiro/sessions/<id>/（events.jsonl + meta）为主存储；平台 store 仅 /loop dsh 使用 | 1.0.0 | ✅ 落地 | independence-roadmap Phase A2 |
 | ADR-011 | **原生 LLM 端口**：直连 openai-completions（SSE→内部 chunk 词汇），按 provider 路由（glm/ark/scnet native；deepseek 平台回退）；`DSH_KIRO_LLM` 双通道 | 1.0.0 | ✅ 落地 | native-llm.ts |
-| ADR-012 | **subagent 编排**：自有 `delegate` 工具 + Claude Code Task 模式（子 agent = 独立 KiroLoopDriver 实例 + 独立人格/模型/工具），**不依赖宿主 subagent 子系统** | 2026-12 | 🚧 S1 已立项待实施 | subagent-orchestration |
+| ADR-012 | **subagent 编排**：自有 `delegate` 工具 + Claude Code Task 模式（子 agent = 独立 KiroLoopDriver 实例 + 独立人格/模型/工具），**不依赖宿主 subagent 子系统** | 2026-12 | ✅ S1 落地（1.1.0） | subagent-orchestration |
 
 ## 3. 演进时间线（简史）
 
@@ -47,7 +47,8 @@
 | 0.7.x | HITL 修复 | ask_user 回传/多问逐页/光标定位/技能目录注入/引擎竞态 |
 | **0.8.0–0.8.1** | **引擎与适配层** | 默认 kiro/rust；五口适配层 + 双实现降级 + 边界 lint + 版本门禁 + faux |
 | 0.9.0–0.9.12 | 平台与韧性 | 升级演练/runbook、模型列表、折叠卡片、零装饰渲染、复制通道、会话标题、伪会话修复、0.2.2 升级事件、/chat 自有存储第一阶段 |
-| **0.9.13–1.0.1** | **0.2.2 升级对齐 + 独立化** | 看门狗放宽、失忆修复、重复 key 修复、ask_user 原生化、**自有会话存储**、**原生 LLM 端口**、web 工具、@自有扫描器、/agent default、档位声明回退、` 快捷键、/model 修复、effort 触发强化 |
+| **1.1.0** | **subagent S1** | delegate 工具 + /delegate 命令 + 子 agent 独立驱动器 + ⚙ 状态消息 + system/message 渲染修复 |
+| 0.9.13–1.0.1 | **0.2.2 升级对齐 + 独立化** | 看门狗放宽、失忆修复、重复 key 修复、ask_user 原生化、**自有会话存储**、**原生 LLM 端口**、web 工具、@自有扫描器、/agent default、档位声明回退、` 快捷键、/model 修复、effort 触发强化 |
 
 ## 4. 当前能力清单（1.0.1）
 
@@ -72,7 +73,7 @@
 
 | 方向 | 状态 |
 |---|---|
-| **subagent 编排（S1→S3）** | S1 已立项（ADR-012），规划见 subagent-orchestration.zh.md |
+| **subagent 编排（S1→S3）** | ✅ S1 落地（1.1.0）；S2 角色卡库+并行待批；S3 /team 编排待批 |
 | 独立化 Phase D（自有启动入口） | 暂缓——A+B+C 后留 dsh 启动器已无痛感 |
 | 现代化（TypeBox schema / 折叠输出 / 分段输入） | 择机 |
 

@@ -59,6 +59,8 @@ export interface LoopDriverDeps {
      *  agent-scoped; without this the platform approval waterfall never fires
      *  and tools execute unapproved). */
     readonly agent?: () => unknown;
+    /** 0.9.26 S1：delegate 派生实例传入的子工作区根（与主 driver 同值）。 */
+    readonly workspaceRootOverride?: string | undefined;
     /**
      * The agent-scoped context (A1): the platform loop dispatches tools from
      * the agent scope, and the SCOPED tools view is what routes the approval
@@ -132,6 +134,16 @@ export declare class KiroLoopDriver {
      * id 与其解耦（平台 store 仅 /loop dsh 模式使用）。
      */
     kiroSessionId: string;
+    /**
+     * 0.9.26 S1：delegate 派生的子 driver 回合上限（防失控；主循环不受影响）。
+     */
+    maxTurnsOverride: number | undefined;
+    /**
+     * 0.9.26 S1：本 driver 是否为 delegate 派生的子 agent。子 agent：
+     * ① 工具面排除 delegate（S1 单层委派——防递归死循环）；
+     * ② 不写 workspace sidecar（子事件只落自己的自有会话存储）。
+     */
+    isSubAgent: boolean;
     constructor(deps: LoopDriverDeps);
     /** Reload `.dsh-kiro/tools.json` (after the user edits the matrix). */
     reloadSettings(): void;
@@ -195,6 +207,25 @@ export declare class KiroLoopDriver {
      * 不到 bundle 监听器，L1 根因）。
      */
     private executeAskUser;
+    /**
+     * 0.9.26 S1：委派子 agent（Claude Code Task 模式）。创建独立 KiroLoopDriver
+     * （全新历史 + 独立人格/模型 + 同一审批/沙箱/看门狗），同步跑完，返回最终
+     * 报告。主取消联动子取消；事件落子会话自有存储。
+     */
+    delegateSub(args: {
+        task: string;
+        agent?: string | undefined;
+        model?: string | undefined;
+        max_turns?: number | undefined;
+    }): Promise<{
+        report: string;
+        meta: {
+            turns: number;
+            events: number;
+            agent: string;
+            model: string;
+        };
+    }>;
     private executeTool;
     /**
      * Execute one round's tool calls. When every call is read-only-safe

@@ -28,7 +28,8 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'n
 import { join } from 'node:path'
 import { loadToolsSettings, verdictFor } from './tool-settings'
 import { toEngineCall, runEngineCall, engineBinary } from '../engine/bridge'
-import { appendKiroEvent, ensureKiroSession, updateKiroMeta } from '../utils/kiro-sessions'
+import { appendKiroEvent, ensureKiroSession, updateKiroMeta, type KiroSessionEvent } from '../utils/kiro-sessions'
+import { agentDirs, findAgent } from '../utils/agent-store'
 
 /** Minimal chat message the driver keeps. */
 export interface LoopMessage {
@@ -67,6 +68,8 @@ export interface LoopDriverDeps {
    *  agent-scoped; without this the platform approval waterfall never fires
    *  and tools execute unapproved). */
   readonly agent?: () => unknown
+  /** 0.9.26 S1：delegate 派生实例传入的子工作区根（与主 driver 同值）。 */
+  readonly workspaceRootOverride?: string | undefined
   /**
    * The agent-scoped context (A1): the platform loop dispatches tools from
    * the agent scope, and the SCOPED tools view is what routes the approval
@@ -148,6 +151,18 @@ export class KiroLoopDriver {
    * id 与其解耦（平台 store 仅 /loop dsh 模式使用）。
    */
   kiroSessionId = `kiro-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+  /**
+   * 0.9.26 S1：delegate 派生的子 driver 回合上限（防失控；主循环不受影响）。
+   */
+  maxTurnsOverride: number | undefined
+
+  /**
+   * 0.9.26 S1：本 driver 是否为 delegate 派生的子 agent。子 agent：
+   * ① 工具面排除 delegate（S1 单层委派——防递归死循环）；
+   * ② 不写 workspace sidecar（子事件只落自己的自有会话存储）。
+   */
+  isSubAgent = false
 
   constructor(private readonly deps: LoopDriverDeps) {}
 
@@ -253,7 +268,8 @@ export class KiroLoopDriver {
       this.deps.controller.ingestEvent(event)
       const type = (event as { type?: string }).type
       if (type !== undefined && persisted.has(type)) {
-        appendSidecar(this.workspaceRoot, { at: Date.now(), event })
+        // 子 agent 不写主 sidecar（其事件只落子会话自有存储，避免污染主回放）
+        if (!this.isSubAgent) appendSidecar(this.workspaceRoot, { at: Date.now(), event })
         // 0.9.25 Phase A2：自有会话存储为主存储（平台 store 仅 /loop dsh 使用）。
         try {
           appendKiroEvent(this.workspaceRoot, this.kiroSessionId, {
@@ -277,7 +293,7 @@ export class KiroLoopDriver {
     emit({ type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: userText }], source: { kind: 'user' } } })
 
     try {
-      for (let step = 0; step < MAX_STEPS; step += 1) {
+      for (let step = 0; step < (this.maxTurnsOverride ?? MAX_STEPS); step += 1) {
         if (step > 0 && this.steering.length > 0) {
           // A4: mid-turn interjections ride as user messages between steps
           // (kiro-style steering; no cancel needed).
@@ -392,9 +408,28 @@ export class KiroLoopDriver {
         },
       },
     ]
+    const NATIVE_DELEGATE = {
+      name: 'delegate',
+      description: 'Delegate a self-contained task to a sub-agent (independent context/persona/model) and get its final report back. Use for code review (read-only reviewer), cheap research delegation, or parallel investigation. The sub-agent cannot see this conversation — the task must be self-contained.',
+      parameters: {
+        type: 'object',
+        properties: {
+          task: { type: 'string', description: 'Self-contained task description: goal, files/paths involved, expected output, completion criteria.' },
+          agent: { type: 'string', description: 'Sub-agent preset name (.dsh-kiro/agents/*.json, e.g. reviewer). Omit for a generic assistant.' },
+          model: { type: 'string', description: 'provider/model override for the sub-agent (e.g. glm-codingplan/glm-5.3).' },
+          max_turns: { type: 'number', description: 'Turn cap for the sub-agent (default 12, max 30).' },
+        },
+        required: ['task'],
+      },
+    }
     const schemas = [
-      ...base.filter((schema) => schema.name !== 'ask_user' && !schema.name.startsWith('web_')),
+      ...base.filter((schema) => schema.name !== 'ask_user'
+        && !schema.name.startsWith('web_')
+        && !/^subagent/iu.test(schema.name)
+        && schema.name !== 'list_subagent_models'),
       NATIVE_ASK_USER,
+      // S1：子 agent 不能再委派（防递归死循环）——delegate 只对主循环可见
+      ...(this.isSubAgent ? [] : [NATIVE_DELEGATE]),
       ...NATIVE_WEB_TOOLS,
     ]
     let lastError: unknown
@@ -578,6 +613,112 @@ export class KiroLoopDriver {
     return { toolCallId: call.id, content: JSON.stringify({ answers }, undefined, 0), isError: false }
   }
 
+  /**
+   * 0.9.26 S1：委派子 agent（Claude Code Task 模式）。创建独立 KiroLoopDriver
+   * （全新历史 + 独立人格/模型 + 同一审批/沙箱/看门狗），同步跑完，返回最终
+   * 报告。主取消联动子取消；事件落子会话自有存储。
+   */
+  async delegateSub(args: {
+    task: string
+    agent?: string | undefined
+    model?: string | undefined
+    max_turns?: number | undefined
+  }): Promise<{ report: string; meta: { turns: number; events: number; agent: string; model: string } }> {
+    const task = args.task.trim()
+    if (task === '') throw new Error('delegate: task 不能为空')
+    const maxTurns = typeof args.max_turns === 'number' && args.max_turns >= 1
+      ? Math.min(Math.floor(args.max_turns), 30)
+      : 12
+
+    // 角色卡解析（agent 预设 = 角色卡）
+    let personaPrompt: string | undefined
+    let personaTools: readonly string[] | undefined
+    let personaName: string | undefined
+    if (args.agent !== undefined && args.agent.trim() !== '') {
+      const match = findAgent(agentDirs(this.workspaceRoot), args.agent.trim())
+      if (match === undefined) throw new Error(`delegate: 找不到 agent 预设 "${args.agent}"（/agent list 查看）`)
+      try {
+        const parsed = JSON.parse(readFileSync(match.path, 'utf8')) as { prompt?: unknown; tools?: unknown }
+        if (typeof parsed.prompt === 'string' && parsed.prompt.trim() !== '') personaPrompt = parsed.prompt
+        if (Array.isArray(parsed.tools)) personaTools = parsed.tools.filter((t): t is string => typeof t === 'string')
+        personaName = args.agent.trim()
+      } catch (error) {
+        throw new Error(`delegate: 预设文件不可读：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+
+    const mainSel = this.deps.selection()
+    const modelFull = args.model ?? `${mainSel.provider}/${mainSel.model}`
+    const slash = modelFull.indexOf('/')
+    const provider = slash > 0 ? modelFull.slice(0, slash) : mainSel.provider
+    const model = slash > 0 ? modelFull.slice(slash + 1) : modelFull
+
+    // 子会话（自有存储）
+    const subId = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    ensureKiroSession(this.workspaceRoot, subId, process.cwd())
+    updateKiroMeta(this.workspaceRoot, subId, { title: `子agent：${task.slice(0, 30)}`, firstUser: task.slice(0, 120) })
+
+    const events: KiroSessionEvent[] = []
+    const subAbort = new AbortController()
+    const onMainAbort = (): void => subAbort.abort()
+    // 命令路径（/delegate）无运行中回合——无主取消可联动，只有子自身上限
+    this.abort?.signal.addEventListener('abort', onMainAbort, { once: true })
+
+    const subPrompt = personaPrompt !== undefined && personaPrompt.trim() !== ''
+      ? `${personaPrompt.trim()}\n\n你是被主 agent 委派执行任务的子 agent：独立完成收到的任务，直接输出最终报告（不要寒暄）。`
+      : '你是被主 agent 委派执行任务的子 agent：独立完成收到的任务，直接输出最终报告。报告要自包含（主对话对你不可见）。'
+    const subSelection = { provider, model }
+
+    const sub = new KiroLoopDriver({
+      ctx: this.deps.ctx,
+      llmPort: this.deps.llmPort,
+      toolsPort: this.deps.toolsPort,
+      controller: { ingestEvent: (event: unknown) => { events.push(event as KiroSessionEvent) } },
+      systemPrompt: () => subPrompt,
+      selection: () => subSelection,
+      agent: this.deps.agent,
+      agentCtx: this.deps.agentCtx,
+      approvalGate: (req) => this.deps.approvalGate!({ toolName: req.toolName, signal: subAbort.signal }),
+      permissionPreset: this.deps.permissionPreset,
+      questionUi: this.deps.questionUi,
+      workspaceRootOverride: this.workspaceRoot,
+    })
+    sub.maxTurnsOverride = maxTurns
+    sub.kiroSessionId = subId
+    sub.isSubAgent = true
+
+    // 0.9.26 S1：子 agent 运行状态在主转录可见（开始/结束两行系统消息；
+    // 完整折叠卡片属 S2 渲染增强）
+    this.deps.controller.ingestEvent({
+      type: 'system/message',
+      seq: 8,
+      data: { text: `⚙ 子agent ${personaName ?? 'generic'} · ${provider}/${model} · 上限 ${maxTurns} 回合 · running…` },
+    })
+    try {
+      await sub.runTurn(task)
+    } finally {
+      this.abort?.signal.removeEventListener('abort', onMainAbort)
+    }
+
+    let report = ''
+    for (const event of events) {
+      if (event.type !== 'assistant/message') continue
+      const data = event.data as { message?: { content?: Array<{ type?: string; text?: string }> } } | undefined
+      for (const part of data?.message?.content ?? []) {
+        if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim() !== '') report = part.text
+      }
+    }
+    const turns = events.filter((e) => e.type === 'assistant/message').length
+    const meta = { turns, events: events.length, agent: personaName ?? 'generic', model: `${provider}/${model}` }
+    this.deps.controller.ingestEvent({
+      type: 'system/message',
+      seq: 8,
+      data: { text: `⚙ 子agent 完成 · ${turns} 回合 · ${events.length} 事件（子会话 ${subId}）` },
+    })
+    if (report.trim() === '') report = `子 agent 未产出文本报告（turns=${turns}）`
+    return { report, meta }
+  }
+
   private async executeTool(call: { id: string; name: string; arguments: string }): Promise<{ toolCallId: string; content: string; isError: boolean }> {
     // 0.9.25 Phase A1：内核自有 ask_user 优先（面板直驱，不经任何 host 瀑布）。
     if (call.name === 'ask_user') {
@@ -598,6 +739,41 @@ export class KiroLoopDriver {
     // 0.9.25 Phase C1：内核自有 web_fetch / web_search（原生 fetch，不经 ctx.tools）。
     if (call.name === 'web_fetch' || call.name === 'web_search') {
       return await this.executeWebTool(call.name, args, call.id)
+    }
+    // 0.9.26 S1：内核自有 delegate（Claude Code Task 模式）——派生独立子
+    // agent 执行并回传报告。走审批（派生整个 agent 属于 consequential）。
+    if (call.name === 'delegate') {
+      if (this.isSubAgent) {
+        return { toolCallId: call.id, content: 'S1 单层委派：子 agent 不能再委派（直接完成当前任务）。', isError: true }
+      }
+      const dVerdict = verdictFor(this.settings, 'delegate', args)
+      if (dVerdict === 'deny') {
+        return { toolCallId: call.id, content: 'denied by workspace toolsSettings', isError: true }
+      }
+      const preset = this.deps.permissionPreset?.()
+      if (preset !== 'danger-full-access') {
+        const outcome = await this.deps.approvalGate!({ toolName: 'delegate', signal: this.abort!.signal })
+        if (outcome !== 'allowed-once') {
+          return { toolCallId: call.id, content: `用户拒绝了本次子 agent 委派（${outcome}）。`, isError: true }
+        }
+      }
+      const dArgs = args as { task?: unknown; agent?: unknown; model?: unknown; max_turns?: unknown }
+      try {
+        const delegated = await this.delegateSub({
+          task: typeof dArgs.task === 'string' ? dArgs.task : '',
+          agent: typeof dArgs.agent === 'string' ? dArgs.agent : undefined,
+          model: typeof dArgs.model === 'string' ? dArgs.model : undefined,
+          max_turns: typeof dArgs.max_turns === 'number' ? dArgs.max_turns : undefined,
+        })
+        return {
+          toolCallId: call.id,
+          content: `子 agent 报告（${delegated.meta.agent} · ${delegated.meta.model} · ${delegated.meta.turns} 回合）：\n\n${delegated.report}`,
+          isError: false,
+        }
+      } catch (error) {
+        // 委派失败（预设缺失/网络等）→ 工具错误结果，模型可自行补救，不炸回合
+        return { toolCallId: call.id, content: `delegate 失败：${error instanceof Error ? error.message : String(error)}`, isError: true }
+      }
     }
     const verdict = verdictFor(this.settings, call.name, args)
     if (verdict === 'deny') {
