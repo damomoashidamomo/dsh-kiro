@@ -55,9 +55,14 @@ class EchoLayoutTest(unittest.TestCase):
         prompt_index = next((i for i in range(len(rows) - 1, -1, -1) if PROMPT_RE.match(rows[i])), None)
         self.assertIsNotNone(prompt_index, f'no prompt row in frame: {rows}')
         above = rows[prompt_index - 1] if prompt_index > 0 else ''
-        if '· 工作区' in above:
-            # 0.9.2: 常驻状态栏垫在 echo 与提示行之间——回声应在状态栏上一行。
-            above = rows[prompt_index - 2] if prompt_index > 1 else ''
+        # 0.9.26：状态栏内容超宽时会折成多行（如长模型名 + [kiro/rust] 徽章
+        # 在 100 列终端溢出）——向上跳过【全部】状态栏行，而不是固定 1 行。
+        while prompt_index > 0 and (
+            '· 工作区' in above
+            or re.match(r'^\s*\[[a-z0-9/\-]+\]\s*$', above)
+        ):
+            prompt_index -= 1
+            above = rows[prompt_index - 1] if prompt_index > 0 else ''
         self.assertRegex(above, GUTTER_RE, f'row above the prompt is not an echo gutter: {rows}')
         self.assertTrue(any('· 工作区' in row for row in rows), 'persistent bar expected between echo and prompt')
 
