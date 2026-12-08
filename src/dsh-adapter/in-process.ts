@@ -195,6 +195,9 @@ export function createInProcessAdapter(platform: {
           results?: ReadonlyArray<{ callId?: unknown; result?: { isError?: unknown; content?: unknown; value?: unknown; error?: unknown } }>
         } | undefined
         const first = batchResult?.results?.[0]
+        if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
+          process.stderr.write(`[dbg] batch results=${batchResult?.results?.length ?? 'n/a'}\n`)
+        }
         const result = first?.result
         if (result === undefined) {
           anomalies.bump('tools:execute-empty')
@@ -213,6 +216,15 @@ export function createInProcessAdapter(platform: {
         return mapped
       } catch (error) {
         anomalies.bump('tools:execute-threw')
+        if (process.env.DSH_KIRO_DEBUG_APPEND === '1') {
+          const causeChain: string[] = []
+          let cur: unknown = error
+          for (let i = 0; i < 4 && cur !== null && cur !== undefined; i += 1) {
+            causeChain.push(cur instanceof Error ? `${cur.name}: ${cur.message.slice(0, 150)}` : String(cur).slice(0, 120))
+            cur = (cur as { cause?: unknown }).cause
+          }
+          process.stderr.write(`[dbg] execute threw: ${causeChain.join(' ← ') || '(空)'}\n`)
+        }
         return { isError: true, content: [{ type: 'text', text: `tool error: ${error instanceof Error ? error.message : String(error)}` }] }
       }
     },

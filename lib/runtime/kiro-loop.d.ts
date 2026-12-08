@@ -196,6 +196,11 @@ export declare class KiroLoopDriver {
     /** One streaming pass; a silent stream for STALL_MS aborts as a timeout. */
     private streamOnce;
     /**
+     * 0.9.25 C3 变体：内核自有 skill 工具——从自有扫描根加载技能正文。
+     * name 对应 <root>/<name>/SKILL.md（与 kiro-skills provider 同根）。
+     */
+    private executeSkillTool;
+    /**
      * 0.9.25 Phase C1：内核自有 web_fetch / web_search。web_fetch 抓取 URL 并
      * 剥离 HTML 标签（截断 8000 字）；web_search 走 DuckDuckGo HTML 端点
      * （免 key，best-effort）解析前 8 条结果。
