@@ -168,13 +168,49 @@ export function createInProcessAdapter(platform: {
         return { isError: true, content: [{ type: 'text', text: 'tool runtime unavailable' }] }
       }
       try {
-        const raw = (await platform.tools.execute(exec)) as ToolExecResult
-        return {
-          isError: raw?.isError === true,
-          content: Array.isArray(raw?.content) ? raw.content : [],
-          ...(raw?.value !== undefined ? { value: raw.value } : {}),
-          ...(raw?.error !== undefined ? { error: raw.error } : {}),
+        // 0.2.2（1.1.1 适配）：host execute 从单调用改为批量协议
+        //（ToolBatchInput: calls + 必需 signal）。把内核单调用包成一 calls
+        // 批量，结果取 results[0] 映射回内核 ToolExecResult。
+        const input = exec as {
+          callId?: unknown
+          name?: unknown
+          arguments?: unknown
+          agent?: unknown
+          signal?: unknown
         }
+        const callId = typeof input.callId === 'string' && input.callId !== ''
+          ? input.callId
+          : `call-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        const batch = {
+          calls: [{
+            type: 'tool-call' as const,
+            id: callId,
+            name: String(input.name ?? ''),
+            arguments: typeof input.arguments === 'string' ? input.arguments : JSON.stringify(input.arguments ?? {}),
+          }],
+          signal: input.signal instanceof AbortSignal ? input.signal : new AbortController().signal,
+          ...(input.agent !== undefined ? { agent: input.agent } : {}),
+        }
+        const batchResult = (await platform.tools.execute(batch)) as {
+          results?: ReadonlyArray<{ callId?: unknown; result?: { isError?: unknown; content?: unknown; value?: unknown; error?: unknown } }>
+        } | undefined
+        const first = batchResult?.results?.[0]
+        const result = first?.result
+        if (result === undefined) {
+          anomalies.bump('tools:execute-empty')
+          return { isError: true, content: [{ type: 'text', text: 'tool error: 批量执行无结果（host 0.2.2 协议）' }] }
+        }
+        const mapped: ToolExecResult = {
+          isError: result.isError === true,
+          content: Array.isArray(result.content) ? (result.content as ToolExecResult['content']) : [],
+        }
+        if (result.value !== undefined && result.value !== null) {
+          (mapped as { value?: unknown }).value = result.value
+        }
+        if (result.error !== undefined && result.error !== null) {
+          (mapped as { error?: unknown }).error = result.error
+        }
+        return mapped
       } catch (error) {
         anomalies.bump('tools:execute-threw')
         return { isError: true, content: [{ type: 'text', text: `tool error: ${error instanceof Error ? error.message : String(error)}` }] }
