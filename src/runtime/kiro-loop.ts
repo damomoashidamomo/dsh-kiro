@@ -31,6 +31,7 @@ import { loadToolsSettings, verdictFor } from './tool-settings'
 import { toEngineCall, runEngineCall, engineBinary } from '../engine/bridge'
 import { appendKiroEvent, ensureKiroSession, updateKiroMeta, type KiroSessionEvent } from '../utils/kiro-sessions'
 import { agentDirs, findAgent } from '../utils/agent-store'
+import type { ToolExecResult } from '../dsh-adapter/ports'
 
 /** Minimal chat message the driver keeps. */
 export interface LoopMessage {
@@ -463,7 +464,7 @@ export class KiroLoopDriver {
     ]
     const NATIVE_DELEGATE = {
       name: 'delegate',
-      description: 'Delegate a self-contained task to a sub-agent (independent context/persona/model) and get its final report back. Use for code review (read-only reviewer), cheap research delegation, or parallel investigation. The sub-agent cannot see this conversation — the task must be self-contained.',
+      description: 'Delegate a self-contained task to a sub-agent (independent context/persona/model) and get its final report back. Use for code review (read-only reviewer), cheap research delegation, or parallel investigation. The sub-agent cannot see this conversation — the task must be self-contained. IMPORTANT: when the user requests multiple independent tasks, issue ALL delegate calls together in the SAME turn — they run concurrently (up to 4) instead of one-by-one.',
       parameters: {
         type: 'object',
         properties: {
@@ -805,11 +806,59 @@ export class KiroLoopDriver {
       : '你是被主 agent 委派执行任务的子 agent：独立完成收到的任务，直接输出最终报告。报告要自包含（主对话对你不可见）。'
     const subSelection = { provider, model }
 
+    // 1.3.3：子 toolsPort 包装——kiro_todo_write / kiro_think 经 loop-tools
+    // 闭包写【注册时绑定的主 controller】：子 agent 执行它们会把子清单/
+    // 子思考直接写进主转录（污染主清单）。拦截重定向到子事件缓冲 + 子任务卡。
+    const subLabel = personaName ?? 'generic'
+    const projectSubCard = (todos: ReadonlyArray<{ content?: string; status?: string }> | undefined): void => {
+      const list = Array.isArray(todos) ? todos : []
+      const done = list.filter((t) => t.status === 'completed').length
+      const active = list.find((t) => t.status === 'in_progress')
+      const line = active !== undefined && active.content !== undefined
+        ? `⚙ [${subLabel}] 子任务 ${done}/${list.length} ▸ ${active.content.slice(0, 60)}`
+        : `⚙ [${subLabel}] 子任务 ${done}/${list.length} ✓ 全部完成`
+      this.deps.controller.ingestEvent({ type: 'system/message', seq: 8, data: { text: line } })
+    }
+    const basePort = this.deps.toolsPort!
+    const subToolsPort = {
+      schemas: () => basePort.schemas(),
+      register: (def: unknown) => basePort.register(def as never),
+      execute: async (exec: Parameters<ToolsPort['execute']>[0]): Promise<ToolExecResult> => {
+        const name = String((exec as { name?: unknown }).name ?? '')
+        if (name === 'kiro_todo_write') {
+          // arguments 形态兼容：解析对象或原始 JSON 字符串都可能到达这里
+          const raw = (exec as { arguments?: unknown }).arguments
+          let todos: ReadonlyArray<{ content?: string; status?: string }> | undefined
+          try {
+            const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw
+            const unwrapped = (parsed as { todos?: unknown })?.todos ?? parsed
+            todos = Array.isArray(unwrapped) ? (unwrapped as ReadonlyArray<{ content?: string; status?: string }>) : undefined
+          } catch {
+            todos = undefined
+          }
+          const ev = { type: 'todo/write', seq: 0, data: { todos } }
+          events.push(ev as KiroSessionEvent)
+          try {
+            projectSubCard(todos)
+          } catch {
+            // 投影失败不影响工具结果
+          }
+          return { isError: false, content: [{ type: 'text', text: 'todo list updated' }] }
+        }
+        if (name === 'kiro_think') {
+          return { isError: false, content: [{ type: 'text', text: 'ok' }] }
+        }
+        return basePort.execute(exec)
+      },
+    } as ToolsPort
+
     const sub = new KiroLoopDriver({
       ctx: this.deps.ctx,
       llmPort: this.deps.llmPort,
-      toolsPort: this.deps.toolsPort,
-      controller: { ingestEvent: (event: unknown) => { events.push(event as KiroSessionEvent) } },
+      toolsPort: subToolsPort,
+      controller: {
+        ingestEvent: (event: unknown) => { events.push(event as KiroSessionEvent) },
+      },
       systemPrompt: () => subPrompt,
       selection: () => subSelection,
       agent: this.deps.agent,

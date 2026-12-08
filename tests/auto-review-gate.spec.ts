@@ -132,3 +132,65 @@ describe('S2a 内置角色卡', () => {
     }
   })
 })
+
+describe('1.3.3 子任务卡 + 工具隔离', () => {
+  it('子 agent 的 kiro_todo_write 被拦截：写子事件缓冲 + 主转录投影子任务卡（不污染主清单）', async () => {
+    const scripted: Array<Array<Record<string, unknown>>> = [
+      [{ type: 'tool-call', name: 'delegate', arguments: '{"task":"用清单跟踪三项检查","agent":"reviewer"}' }],
+      [
+        { type: 'tool-call', name: 'kiro_todo_write', arguments: '{"todos":[{"content":"读取文件","status":"completed"},{"content":"检查配置","status":"in_progress"}]}' },
+      ],
+      [{ type: 'text-delta', text: '检查完成，未发现问题' }, { type: 'finish', reason: 'stop' }],
+      [{ type: 'text-delta', text: '外层收到报告' }, { type: 'finish', reason: 'stop' }],
+    ]
+    let call = 0
+    const mainEvents: unknown[] = []
+    const executedNames: string[] = []
+    const driver = new KiroLoopDriver({
+      ctx: {},
+      llmPort: {
+        stream: (request: { messages?: readonly unknown[] }) => {
+          const script = scripted[Math.min(call, scripted.length - 1)] ?? []
+          call += 1
+          void request
+          async function* gen() {
+            for (const item of script) {
+              if (item.type === 'finish') yield { type: 'finish', reason: 'stop' }
+              else if (item.type === 'tool-call') yield { type: 'tool-call', id: `c${call}`, name: item.name, arguments: item.arguments }
+              else yield { type: 'text-delta', text: item.text ?? '' }
+            }
+          }
+          return gen()
+        },
+      } as never,
+      toolsPort: {
+        schemas: () => [{ name: 'read' }, { name: 'delegate' }, { name: 'kiro_todo_write' }],
+        execute: async (exec: { name?: string }) => {
+          executedNames.push(String(exec.name))
+          // 若子 agent 的 kiro_todo_write 透传到这里 = 污染主清单（回归信号）
+          return { isError: false, content: [{ type: 'text', text: '内容' }] }
+        },
+      } as never,
+      controller: { ingestEvent: (e: unknown) => { mainEvents.push(e) } },
+      systemPrompt: () => 's',
+      selection: () => ({ provider: 'glm-codingplan', model: 'glm-5.3' }),
+      agent: () => undefined,
+      agentCtx: () => undefined,
+      approvalGate: async () => 'allowed-once',
+      permissionPreset: () => 'workspace-write',
+      questionUi: undefined,
+      workspaceRootOverride: '/tmp',
+    } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
+    await driver.runTurn('触发委派')
+    // 子 agent 的 kiro_todo_write 不透传主 toolsPort（无污染）
+    expect(executedNames).not.toContain('kiro_todo_write')
+    // 主转录收到子任务卡（system/message 投影）
+    const cards = mainEvents.filter((e) => {
+      const d = (e as { data?: { text?: string } }).data
+      return typeof d?.text === 'string' && d.text.includes('子任务')
+    })
+    expect(cards.length, `mainEvents=${JSON.stringify(mainEvents.map((e) => ({ t: (e as { type?: string }).type, x: String((e as { data?: { text?: string } }).data?.text ?? '').slice(0, 50) })))}`).toBeGreaterThan(0)
+    expect(JSON.stringify(cards)).toContain('检查配置')
+    expect(driver.lastTurnFailure).toBeUndefined()
+  })
+})
