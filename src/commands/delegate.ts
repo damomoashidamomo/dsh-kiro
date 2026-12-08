@@ -14,6 +14,7 @@
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { joinPathTokens, tokenizeArgs } from '../utils/args'
 import { agentDirs, findAgent } from '../utils/agent-store'
+import { BUILTIN_AGENT_CARDS } from '../runtime/kiro-loop'
 
 interface DelegateService {
   delegate(args: {
@@ -60,7 +61,9 @@ export const delegateCommand: CommandDefinition = {
     if (tokens.length >= 2 && first.includes('/')) {
       modelOverride = first
       rest = tokens.slice(1)
-    } else if (tokens.length >= 2 && findAgent(agentDirs(process.cwd()), first) !== undefined) {
+    } else if (tokens.length >= 2 && (findAgent(agentDirs(process.cwd()), first) !== undefined || first.toLowerCase() in BUILTIN_AGENT_CARDS)) {
+      // S2a：内置角色卡名（reviewer/researcher/planner）与用户预设同样可作
+      // /delegate 的第一段身份
       agentName = first
       rest = tokens.slice(1)
     }

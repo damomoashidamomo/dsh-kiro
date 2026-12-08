@@ -883,6 +883,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
           notes.push(`${row.id.slice(0, 13)} 跳过（无对话内容）`)
           continue
         }
+        controller.pushSystem(`⚙ 语义标题 ${done + failed + 1}/${rows.length}：${row.id.slice(0, 13)} 生成中…`)
         try {
           const title = await summarizeTitleViaLlm(llmPort as never, firstUser.slice(0, 200), lastReply.slice(0, 300))
           if (title === undefined || title === '') {
@@ -891,6 +892,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
           }
           updateKiroMeta(process.cwd(), row.id, { title })
           notes.push(`${row.id.slice(0, 13)} → ${title}`)
+          controller.pushSystem(`⚙ 语义标题：${row.id.slice(0, 13)} → 「${title}」`)
           done += 1
         } catch (error) {
           failed += 1

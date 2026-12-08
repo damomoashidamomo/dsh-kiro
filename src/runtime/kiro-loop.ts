@@ -323,6 +323,9 @@ export class KiroLoopDriver {
     const expanded = expandMentions(userText, this.workspaceRoot)
     this.history.push({ role: 'user', text: expanded })
     emit({ type: 'turn/start', seq: 0, data: { turn: 1 } })
+    // S2c：回合开始重置写痕迹（防止跨回合累积陈旧审查素材）
+    this.turnHadWrites = false
+    this.turnWriteTrail = []
     emit({ type: 'user/message', seq: 1, data: { content: [{ type: 'text', text: userText }], source: { kind: 'user' } } })
 
     try {
