@@ -641,29 +641,62 @@ export class KiroLoopDriver {
       }
       const query = typeof a.query === 'string' ? a.query.trim() : ''
       if (query === '') return { toolCallId: callId, content: 'web_search 需要 query', isError: true }
-      const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
-        headers: { 'user-agent': 'Mozilla/5.0 (compatible; dsh-kiro/1.0)' },
-        signal: this.abort?.signal,
-      })
-      const html = await response.text()
+      // 1.3.4：后端双源——Bing 优先（国内网络可达；DDG 被 GFW 屏蔽，
+      // 用户环境实证 web_search 自上线起从未成功）；DSH_KIRO_WEB_SEARCH=ddg 可强制旧源。
+      const backend = (process.env.DSH_KIRO_WEB_SEARCH ?? 'bing').toLowerCase()
+      let html = ''
+      let source = ''
+      try {
+        if (backend !== 'ddg') {
+          const response = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-hans`, {
+            headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' },
+            signal: this.abort?.signal,
+          })
+          html = await response.text()
+          source = 'bing'
+        }
+      } catch {
+        html = ''
+      }
+      if (html === '') {
+        // Bing 不可达（或被强制 ddg）→ 回退 DDG
+        const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+          headers: { 'user-agent': 'Mozilla/5.0 (compatible; dsh-kiro/1.0)' },
+          signal: this.abort?.signal,
+        })
+        html = await response.text()
+        source = 'ddg'
+      }
       const results: string[] = []
-      const re = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gu
-      for (const match of html.matchAll(re)) {
-        const url2 = match[1] ?? ''
-        const title = (match[2] ?? '').replace(/<[^>]+>/gu, '').trim()
-        const snippet = (match[3] ?? '').replace(/<[^>]+>/gu, '').trim()
-        if (url2 !== '') results.push(`${results.length + 1}. ${title}\n   ${url2}\n   ${snippet.slice(0, 200)}`)
-        if (results.length >= 8) break
+      if (source === 'bing') {
+        const blocks = html.matchAll(/<li class="b_algo"[\s\S]*?<\/li>/gu)
+        for (const block of blocks) {
+          const b = block[0]
+          const href = /<h2[^>]*><a[^>]*href="([^"]+)"/u.exec(b)?.[1] ?? /<a[^>]*href="(https?:[^"]+)"/u.exec(b)?.[1] ?? ''
+          const title = (/<h2[^>]*><a[^>]*>([\s\S]*?)<\/a>/u.exec(b)?.[1] ?? '').replace(/<[^>]+>/gu, '').trim()
+          const snippet = (/<p[^>]*>([\s\S]*?)<\/p>/u.exec(b)?.[1] ?? '').replace(/<[^>]+>/gu, '').trim()
+          if (href !== '' && title !== '') results.push(`${results.length + 1}. ${title}\n   ${href}\n   ${snippet.slice(0, 200)}`)
+          if (results.length >= 8) break
+        }
+      } else {
+        const re = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gu
+        for (const match of html.matchAll(re)) {
+          const url2 = match[1] ?? ''
+          const title = (match[2] ?? '').replace(/<[^>]+>/gu, '').trim()
+          const snippet = (match[3] ?? '').replace(/<[^>]+>/gu, '').trim()
+          if (url2 !== '') results.push(`${results.length + 1}. ${title}\n   ${url2}\n   ${snippet.slice(0, 200)}`)
+          if (results.length >= 8) break
+        }
       }
       if (results.length === 0) {
         this.webSearchFailStreak += 1
         const hint = this.webSearchFailStreak >= 3
           ? '\n⚠ web_search 已连续失败 3+ 次（网络不可用/被限流）——请停止联网检索，基于已有信息直接汇报，或明确说明无法完成。'
           : '——建议改用 web_fetch 直接抓取已知 URL。'
-        return { toolCallId: callId, content: `web_search "${query}"：无结果（搜索引擎不可用或被限流）${hint}`, isError: false }
+        return { toolCallId: callId, content: `web_search "${query}"：无结果（${source || backend} 不可用或被限流）${hint}`, isError: false }
       }
       this.webSearchFailStreak = 0
-      return { toolCallId: callId, content: `web_search "${query}" 结果：\n${results.join('\n')}`, isError: false }
+      return { toolCallId: callId, content: `web_search "${query}"（${source}）结果：\n${results.join('\n')}`, isError: false }
     } catch (error) {
       this.webSearchFailStreak += 1
       return { toolCallId: callId, content: `${name} 失败：${error instanceof Error ? error.message : String(error)}`, isError: true }
