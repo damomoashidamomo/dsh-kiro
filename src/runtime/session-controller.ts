@@ -213,23 +213,9 @@ export class SessionController {
     this.sweepOrphanedToolCalls()
     // Context estimate: the token-meter projection only counts pressure
     // confirmed in THIS process, so a resumed session reads 0 until the next
-    // turn. Estimate from the replayed transcript (CJK ~0.8 token/char,
-    // latin ~0.25) so the gutter shows an honest 约 N% instead of 0%.
-    let cjk = 0
-    let latin = 0
-    for (const m of this.state.messages) {
-      for (const text of [m.text, m.tool?.argsPreview ?? '', m.tool?.output ?? '']) {
-        for (const ch of text) {
-          if ((ch.codePointAt(0) ?? 0) > 0x2e80) cjk += 1
-          else latin += 1
-        }
-      }
-    }
-    const estimate = Math.round(cjk * 0.8 + latin * 0.25)
-    this.stateValue = {
-      ...this.state,
-      agent: { ...this.state.agent, status: 'idle', contextUsedTokens: estimate, contextApprox: true },
-    }
+    // turn. Estimate from the replayed transcript so the gutter shows an
+    // honest 约 N% instead of 0%.
+    this.refreshContextEstimate()
     this.publish()
   }
 
@@ -771,8 +757,12 @@ export class SessionController {
         | undefined
       const pressure = projections?.stateOf?.(this.agent.session, 'contextPressure')
       const used = pressure?.projectedTokens ?? pressure?.pressureTokens
-      if (used !== undefined && used > 0 && used !== this.state.agent.contextUsedTokens) {
-        this.stateValue = { ...this.state, agent: { ...this.state.agent, contextUsedTokens: used, contextApprox: false } }
+      if (used !== undefined && used > 0) {
+        // 真实投影数据到达 → 本会话内估算退位（投影优先）
+        this.projectionPressureSeen = true
+        if (used !== this.state.agent.contextUsedTokens) {
+          this.stateValue = { ...this.state, agent: { ...this.state.agent, contextUsedTokens: used, contextApprox: false } }
+        }
       }
       // The window the request DECLARED (pi-ai resolves it from its own
       // catalog, including a provider default) — authoritative and available
@@ -904,6 +894,7 @@ export class SessionController {
         return
       }
       case 'assistant/message': {
+        this.refreshContextEstimate()
         this.markFirstToken()
         const data = event.data as unknown as { message: { content: unknown[] } }
         const text = contentToText(data.message.content)
@@ -1022,6 +1013,7 @@ export class SessionController {
           this.publish()
         }
         return
+        this.refreshContextEstimate()
       }
       case 'request/context': {
         const data = event.data as { provider?: string; model?: string; contextWindow?: number }
@@ -1077,6 +1069,7 @@ export class SessionController {
         }
         this.stateValue = { ...this.state, messages: [...this.state.messages, message] }
         this.publish()
+        this.refreshContextEstimate()
         return
       }
       default: {
@@ -1287,12 +1280,42 @@ export class SessionController {
   /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
   private turnEffort: string | undefined
 
+  /** 真实投影是否已给过 contextPressure 数据（给了则估算永久退位）。 */
+  private projectionPressureSeen = false
+
   /**
    * Manually PINNED effort (0.9.16: `/effort` or the ` cycle). Survives
    * turn/end so the status bar keeps showing the dial the user chose; a
    * turn's own keyword escalation never overwrites the pin.
    */
   private pinnedEffort: string | undefined
+
+  /**
+   * 0.9.26：从当前转录估算上下文占用（CJK ~0.8 token/字符，latin ~0.25）。
+   * 用途：host 0.2.2 的 contextPressure 投影对 kiro-loop 会话不可达
+   * （sessionProjections 读取已弃用/失效）——没有它 % 永远冻结在 0%。
+   * 真实投影一旦给出数据即永久接管（本估算退位，approx 恢复 false）。
+   */
+  private refreshContextEstimate(): void {
+    if (this.projectionPressureSeen) return
+    let cjk = 0
+    let latin = 0
+    for (const m of this.state.messages) {
+      for (const text of [m.text, m.tool?.argsPreview ?? '', m.tool?.output ?? '']) {
+        for (const ch of text) {
+          if ((ch.codePointAt(0) ?? 0) > 0x2e80) cjk += 1
+          else latin += 1
+        }
+      }
+    }
+    const estimate = Math.round(cjk * 0.8 + latin * 0.25)
+    if (estimate > 0) {
+      this.stateValue = {
+        ...this.state,
+        agent: { ...this.state.agent, contextUsedTokens: estimate, contextApprox: true },
+      }
+    }
+  }
 
   /** Record the latest token-usage sample for the StatusBar. */
   private recordUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }): void {

@@ -308,12 +308,21 @@ export declare class SessionController {
     private appendReasoning;
     /** Effort level in effect for the turn in flight (0.9.15: shown on reasoning rows). */
     private turnEffort;
+    /** 真实投影是否已给过 contextPressure 数据（给了则估算永久退位）。 */
+    private projectionPressureSeen;
     /**
      * Manually PINNED effort (0.9.16: `/effort` or the ` cycle). Survives
      * turn/end so the status bar keeps showing the dial the user chose; a
      * turn's own keyword escalation never overwrites the pin.
      */
     private pinnedEffort;
+    /**
+     * 0.9.26：从当前转录估算上下文占用（CJK ~0.8 token/字符，latin ~0.25）。
+     * 用途：host 0.2.2 的 contextPressure 投影对 kiro-loop 会话不可达
+     * （sessionProjections 读取已弃用/失效）——没有它 % 永远冻结在 0%。
+     * 真实投影一旦给出数据即永久接管（本估算退位，approx 恢复 false）。
+     */
+    private refreshContextEstimate;
     /** Record the latest token-usage sample for the StatusBar. */
     private recordUsage;
 }

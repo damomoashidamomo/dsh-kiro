@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  1.1.3 修「上下文 % 永远冻结」（用户实测：长会话干了半天还是 0%）：',
+        '        - 数据源 host contextPressure 投影在 0.2.2 迁移后对 kiro-loop',
+        '          会话不可达（registry 级读取已弃用）——% 冻结在启动值',
+        '        - 修复：从自有转录估算上下文占用（CJK ~0.8/字符，latin ~0.25），',
+        '          每条用户/助手消息后刷新；真实投影数据一旦到达即优先接管',
+        '        - 附：controller 补 system/message case——kiro-loop 系统消息',
+        '          （重试提示/子agent 状态）此前从未实时渲染',
         '  1.2.0 原生 skill 工具（C3 首件，技能子系统去宿主化）：',
         '        - 内核自有 skill 工具：从自有扫描根（工作区级 + ~/.dsh-kiro/skills）',
         '          读 SKILL.md 正文返回模型——不再经 host tool-skill 条件准入',
