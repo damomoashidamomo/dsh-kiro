@@ -153,6 +153,8 @@ export declare class KiroLoopDriver {
      * ② 不写 workspace sidecar（子事件只落自己的自有会话存储）。
      */
     isSubAgent: boolean;
+    /** 1.3.2：web_search 连续失败计数（连续 3 次失败后提示模型放弃联网检索）。 */
+    private webSearchFailStreak;
     /** S2c：本回合是否发生过成功的写类工具执行（自动审查门触发条件）。 */
     private turnHadWrites;
     /** S2c：本回合写过的文件/命令摘要（审查门的 task 素材）。 */

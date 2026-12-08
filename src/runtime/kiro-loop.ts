@@ -192,6 +192,8 @@ export class KiroLoopDriver {
    */
   isSubAgent = false
 
+  /** 1.3.2：web_search 连续失败计数（连续 3 次失败后提示模型放弃联网检索）。 */
+  private webSearchFailStreak = 0
   /** S2c：本回合是否发生过成功的写类工具执行（自动审查门触发条件）。 */
   private turnHadWrites = false
   /** S2c：本回合写过的文件/命令摘要（审查门的 task 素材）。 */
@@ -653,10 +655,16 @@ export class KiroLoopDriver {
         if (results.length >= 8) break
       }
       if (results.length === 0) {
-        return { toolCallId: callId, content: `web_search "${query}"：无结果（搜索引擎不可用或被限流）——建议改用 web_fetch 直接抓取已知 URL。`, isError: false }
+        this.webSearchFailStreak += 1
+        const hint = this.webSearchFailStreak >= 3
+          ? '\n⚠ web_search 已连续失败 3+ 次（网络不可用/被限流）——请停止联网检索，基于已有信息直接汇报，或明确说明无法完成。'
+          : '——建议改用 web_fetch 直接抓取已知 URL。'
+        return { toolCallId: callId, content: `web_search "${query}"：无结果（搜索引擎不可用或被限流）${hint}`, isError: false }
       }
+      this.webSearchFailStreak = 0
       return { toolCallId: callId, content: `web_search "${query}" 结果：\n${results.join('\n')}`, isError: false }
     } catch (error) {
+      this.webSearchFailStreak += 1
       return { toolCallId: callId, content: `${name} 失败：${error instanceof Error ? error.message : String(error)}`, isError: true }
     }
   }
@@ -843,7 +851,26 @@ export class KiroLoopDriver {
       seq: 8,
       data: { text: `⚙ 子agent 完成 · ${turns} 回合 · ${events.length} 事件（子会话 ${subId}）` },
     })
-    if (report.trim() === '') report = `子 agent 未产出文本报告（turns=${turns}）`
+    if (report.trim() === '') {
+      // 1.3.2：无最终报告时附带子会话的失败线索（工具错误原因），主 agent
+      // 立即可判（如网络不可用）而不是浪费时间自己重试
+      const failures: string[] = []
+      for (const event of events) {
+        if (event.type !== 'tool/result') continue
+        const data = event.data as { message?: { content?: Array<{ type?: string; text?: string }> } } | undefined
+        for (const part of data?.message?.content ?? []) {
+          const text = typeof part?.text === 'string' ? part.text : ''
+          if (text !== '' && (text.includes('失败') || text.includes('error') || text.includes('不可用') || text.includes('Timeout') || text.includes('fetch failed'))) {
+            if (!failures.includes(text.slice(0, 120))) failures.push(text.slice(0, 120))
+          }
+        }
+      }
+      report = `子 agent 未产出文本报告（turns=${turns}）。`
+      if (failures.length > 0) {
+        report += `\n子会话工具失败线索（最后 ${Math.min(3, failures.length)} 条）：\n- ${failures.slice(-3).join('\n- ')}`
+        report += '\n（多为网络/网关不可用——请勿立即重试同样操作，先向用户说明。）'
+      }
+    }
     return { report, meta }
   }
 
