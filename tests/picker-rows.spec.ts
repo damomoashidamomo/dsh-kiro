@@ -25,7 +25,7 @@ describe('chat picker rows', () => {
     expect(resumeAt).toBeGreaterThan(-1)
     expect(values[resumeAt + 1]).toMatch(/^resume session-/u)
     expect(values[resumeAt + 3]).toMatch(/^resume session-/u)
-    expect(values.slice(resumeAt + 4)).toEqual(['save <path>', 'load <path>', 'delete <id>', 'help'])
+    expect(values.slice(resumeAt + 4)).toEqual(['save <path>', 'load <path>', 'delete <id>', 'rename <id> <标题>', 'retitles', 'help'])
     expect(values[values.length - 1]).toBe('help')
   })
 

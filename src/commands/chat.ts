@@ -108,6 +108,19 @@ function controllerOf(agent: unknown): { pushSystem?: (text: string) => void } |
   return serviceOf<{ pushSystem?: (text: string) => void }>(agent, 'kiroController')
 }
 
+interface DelegateServiceLike {
+  delegate?: (args: { task: string; agent?: string; model?: string; max_turns?: number }) => Promise<{ report: string }>
+  retitlesAll?: () => Promise<{ done: number; failed: number; notes: string[] }>
+}
+
+function delegateServiceOf(agent: unknown): DelegateServiceLike | undefined {
+  const ctx = (agent as { ctx?: unknown }).ctx
+  if (ctx === null || typeof ctx !== 'object') return undefined
+  const get = (ctx as { get?: (name: string) => unknown }).get
+  if (typeof get !== 'function') return undefined
+  return get.call(ctx, 'kiroDelegate') as DelegateServiceLike | undefined
+}
+
 function switchServiceOf(agentCtx: unknown): SessionSwitchService | undefined {
   const ctx = (agentCtx as { ctx?: unknown }).ctx
   if (ctx === undefined || ctx === null) return undefined
@@ -397,6 +410,32 @@ export const chatCommand: CommandDefinition = {
         deferSessionSwitch(agent, '/chat resume', () => service.switchTo(id), undefined, true)
         return { kind: 'success', text: '◇ 正在恢复会话…' }
       }
+      case 'rename': {
+        // 0.9.25：改自有会话标题（/chat 列表与 picker 直接读 meta.title）
+        const target = args[0]
+        const title = args.slice(1).join(' ').trim()
+        if (target === undefined || title === '') {
+          return { kind: 'success', text: 'usage: /chat rename <session-id> <新标题>' }
+        }
+        if (readKiroMeta(process.cwd(), target) === undefined) {
+          return { kind: 'error', text: `/chat rename: 自有存储中没有 ${target}（平台会话标题不可改）` }
+        }
+        updateKiroMeta(process.cwd(), target, { title })
+        return { kind: 'success', text: `✔ 已将 ${target} 标题改为「${title}」` }
+      }
+      case 'retitles': {
+        // 1.2.1：批量语义标题（走模型，对自有存储全部会话各一次小调用）
+        const service = delegateServiceOf(agent)
+        if (service?.retitlesAll === undefined) {
+          return { kind: 'error', text: '/chat retitles: 语义标题服务不可用' }
+        }
+        const result = await (service.retitlesAll as () => Promise<{ done: number; failed: number; notes: string[] }>)()
+        const lines = [
+          `✔ 语义标题批量完成：成功 ${result.done} · 失败/跳过 ${result.failed}`,
+          ...result.notes.map((n) => `  ${n}`),
+        ]
+        return { kind: 'success', text: lines.join('\n') }
+      }
       case 'delete': {
         const target = args[0]
         if (target === undefined) return { kind: 'success', text: 'usage: /chat delete <session-id>' }
@@ -562,7 +601,7 @@ export const chatCommand: CommandDefinition = {
         return {
           kind: 'success',
           text: [
-            '/chat <list|resume|new|save|load|delete> [args]',
+            '/chat <list|resume|new|save|load|delete|rename|retitles> [args]',
             '  list [--all]        list sessions for this cwd (or all with --all)',
             '  resume <id>         在当前 TUI 内切换到该会话（回放最近 300 条事件）',
             '  new                 存盘当前会话并开启新会话',

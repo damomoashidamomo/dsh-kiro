@@ -25,7 +25,7 @@ import { createApprovalAnswerer } from './approval-answerer'
 import { createQuestionAnswerer } from './question-answerer'
 import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import { composeKiroSystemPrompt } from './system-prompt'
-import { ensureKiroSession, readKiroEvents, readKiroMeta, updateKiroMeta } from '../utils/kiro-sessions'
+import { ensureKiroSession, listKiroSessions, readKiroEvents, readKiroMeta, updateKiroMeta } from '../utils/kiro-sessions'
 import { searchWorkspaceFiles } from '../utils/kiro-file-search'
 import { deriveTitleFromSubmission, summarizeTitleViaLlm } from './session-title'
 import {
@@ -523,6 +523,13 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
         } catch {
           // 标题是锦上添花
         }
+        // 0.9.25/1.2.0：同步更新自有存储 meta——/chat 列表读的是 meta.title，
+        // 不写的话自有会话永远停留在首条消息快照
+        try {
+          updateKiroMeta(process.cwd(), loopDriver.kiroSessionId, { title })
+        } catch {
+          // 同上
+        }
       }).catch(() => {
         // 同上
       })
@@ -801,6 +808,61 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   ctx.provide('kiroDelegate', {
     delegate: (args: { task: string; agent?: string; model?: string; max_turns?: number }) =>
       loopDriver.delegateSub(args),
+    /** 1.2.1：改自有会话标题（/chat rename） */
+    rename: (id: string, title: string): boolean => {
+      const meta = readKiroMeta(process.cwd(), id)
+      if (meta === undefined) return false
+      updateKiroMeta(process.cwd(), id, { title })
+      return true
+    },
+    /** 1.2.1：批量补语义标题（对自有存储里标题仍为首条消息快照的会话） */
+    retitlesAll: async (): Promise<{ done: number; failed: number; notes: string[] }> => {
+      const rows = listKiroSessions(process.cwd())
+      const notes: string[] = []
+      let done = 0
+      let failed = 0
+      for (const row of rows) {
+        const events = readKiroEvents(process.cwd(), row.id)
+        let firstUser = ''
+        let lastReply = ''
+        for (const event of events) {
+          if (event.type === 'user/message' && firstUser === '') {
+            const data = event.data as { content?: Array<{ type?: string; text?: string }> } | undefined
+            for (const part of data?.content ?? []) {
+              if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim() !== '') {
+                firstUser = part.text
+                break
+              }
+            }
+          }
+          if (event.type === 'assistant/message') {
+            const data = event.data as { message?: { content?: Array<{ type?: string; text?: string }> } } | undefined
+            for (const part of data?.message?.content ?? []) {
+              if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim() !== '') lastReply = part.text
+            }
+          }
+        }
+        if (firstUser === '' || lastReply === '') {
+          notes.push(`${row.id.slice(0, 13)} 跳过（无对话内容）`)
+          continue
+        }
+        try {
+          const title = await summarizeTitleViaLlm(llmPort as never, firstUser.slice(0, 200), lastReply.slice(0, 300))
+          if (title === undefined || title === '') {
+            failed += 1
+            continue
+          }
+          updateKiroMeta(process.cwd(), row.id, { title })
+          notes.push(`${row.id.slice(0, 13)} → ${title}`)
+          done += 1
+        } catch (error) {
+          failed += 1
+          notes.push(`${row.id.slice(0, 13)} 失败：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      return { done, failed, notes }
+
+    },
   })
 
   ctx.provide('kiroSessionSwitch', {
