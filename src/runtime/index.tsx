@@ -805,6 +805,43 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
   // agent without unmounting Ink. flush + dispose the old agent, resume (or
   // create) through the registry with the SAME setup, rebind, replay history.
   // 0.9.26 S1：/delegate 命令的委派通道（用户亲手输入 = 天然授权）
+  // S3a：/team 编排服务——顺序链，每步报告注入下一步任务；进度实时推送
+  ctx.provide('kiroTeam', {
+    runChain: async (
+      steps: readonly { agent?: string; model?: string; task?: string }[],
+      task: string,
+      labels: readonly string[],
+    ): Promise<{ reports: string[]; notes: string[] }> => {
+      const reports: string[] = []
+      const notes: string[] = []
+      let carried = task
+      for (let i = 0; i < steps.length; i += 1) {
+        const step = steps[i] ?? {}
+        const stepTask = [step.task ?? '', carried !== '' ? `\n\n【上一步产出（作为你的输入上下文）】\n${carried}` : ''].join('')
+        controller.pushSystem(`⚙ team 步骤 ${i + 1}/${steps.length}（${labels[i] ?? '?'}）启动…`)
+        try {
+          const { report, meta } = await loopDriver.delegateSub({
+            task: stepTask.trim() === '' ? '继续处理上一步产出' : stepTask.trim(),
+            agent: step.agent,
+            model: step.model,
+            max_turns: 12,
+          })
+          reports.push(report)
+          notes.push(`步骤 ${i + 1}（${meta.agent} · ${meta.turns} 回合）完成`)
+          controller.pushSystem(`⚙ team 步骤 ${i + 1}/${steps.length} 完成（${meta.turns} 回合）`)
+          carried = report
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          notes.push(`步骤 ${i + 1} 失败：${message}`)
+          controller.pushSystem(`⚙ team 步骤 ${i + 1}/${steps.length} 失败：${message}`)
+          break
+        }
+      }
+      controller.pushSystem(`⚙ team 完成：${notes.length}/${steps.length} 步\n${notes.join('\n')}`)
+      return { reports, notes }
+    },
+  })
+
   ctx.provide('kiroDelegate', {
     delegate: (args: { task: string; agent?: string; model?: string; max_turns?: number }) =>
       loopDriver.delegateSub(args),

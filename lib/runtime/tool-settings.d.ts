@@ -26,7 +26,15 @@ export interface ToolRule {
 }
 export interface ToolsSettings {
     readonly tools?: Readonly<Record<string, ToolRule>>;
+    /**
+     * S2c 自动审查门：开启后，主回合内出现过成功的写类工具（fs_edit/bash
+     * 写路径）时，回合结束自动派 reviewer 子 agent 审查本次改动并把报告
+     * 推回转录。默认关闭（人工参与优先）；`/tools autoreview on|off` 切换。
+     */
+    autoReview?: boolean;
 }
+/** Persist settings back to `.dsh-kiro/tools.json`（1.2.2 S2c）。 */
+export declare function saveToolsSettings(settings: ToolsSettings, cwd?: string): void;
 /** Outcome of the matrix evaluation. */
 export type SettingsVerdict = 'allow' | 'deny' | 'prompt';
 /** Load `.dsh-kiro/tools.json` best-effort. */

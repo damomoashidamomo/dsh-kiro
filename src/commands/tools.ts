@@ -9,6 +9,7 @@
  */
 
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
+import { loadToolsSettings, saveToolsSettings } from '../runtime/tool-settings'
 
 export const toolsCommand: CommandDefinition = {
   name: 'tools',
@@ -35,8 +36,19 @@ export const toolsCommand: CommandDefinition = {
         ].join('\n'),
       }
     }
+    if (arg === 'autoreview' || arg.startsWith('autoreview ')) {
+      // S2c：自动审查门开关（tools.json autoReview；默认关）
+      const sub = arg.split(/\s+/)[1]
+      const current = loadToolsSettings()
+      if (sub !== 'on' && sub !== 'off') {
+        return { kind: 'success', text: `自动审查门当前：${current.autoReview === true ? '开' : '关'}\n  /tools autoreview on|off — 写类操作后自动派 reviewer 审查改动` }
+      }
+      const next = { ...current, autoReview: sub === 'on' }
+      saveToolsSettings(next)
+      return { kind: 'success', text: `✔ 自动审查门已${sub === 'on' ? '开启' : '关闭'}（写类操作后自动派 reviewer 审查改动；子 agent 不触发）` }
+    }
     if (arg !== 'dsh' && arg !== 'rust') {
-      return { kind: 'error', text: 'usage: /tools <dsh|rust>' }
+      return { kind: 'error', text: 'usage: /tools <dsh|rust|autoreview [on|off]>' }
     }
     const message = service.set(arg)
     const ok = !message.includes('未构建')

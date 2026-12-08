@@ -120,6 +120,15 @@ export interface LoopDriverDeps {
  */
 export declare function stallTimeoutMs(): number;
 /** One turn driver instance per mode switch. */
+/**
+ * 0.9.26 S2a：内置角色卡——delegate 的 agent 参数未命中用户预设
+ * （.dsh-kiro/agents）时使用。用户 create 同名卡可覆盖内置。
+ */
+export declare const BUILTIN_AGENT_CARDS: Record<string, {
+    description: string;
+    prompt: string;
+    tools?: readonly string[];
+}>;
 export declare class KiroLoopDriver {
     private readonly deps;
     private history;
@@ -144,6 +153,10 @@ export declare class KiroLoopDriver {
      * ② 不写 workspace sidecar（子事件只落自己的自有会话存储）。
      */
     isSubAgent: boolean;
+    /** S2c：本回合是否发生过成功的写类工具执行（自动审查门触发条件）。 */
+    private turnHadWrites;
+    /** S2c：本回合写过的文件/命令摘要（审查门的 task 素材）。 */
+    private turnWriteTrail;
     constructor(deps: LoopDriverDeps);
     /** Reload `.dsh-kiro/tools.json` (after the user edits the matrix). */
     reloadSettings(): void;
@@ -217,6 +230,13 @@ export declare class KiroLoopDriver {
      * （全新历史 + 独立人格/模型 + 同一审批/沙箱/看门狗），同步跑完，返回最终
      * 报告。主取消联动子取消；事件落子会话自有存储。
      */
+    /**
+     * S2c 自动审查门：本回合出现过成功的写类工具且开关开启时，回合完成前
+     * 自动派 reviewer 审查本次改动，报告以系统消息回贴转录。默认关闭
+     * （tools.json autoReview）；子 agent 不触发（防递归）。审查失败不影响
+     * 回合完成。
+     */
+    private maybeAutoReview;
     delegateSub(args: {
         task: string;
         agent?: string | undefined;

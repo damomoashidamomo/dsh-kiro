@@ -12,6 +12,7 @@ import { clearCommand } from './clear'
 import { quitCommand } from './quit'
 import { chatCommand } from './chat'
 import { delegateCommand } from './delegate'
+import { teamCommand } from './team'
 import { copyCommand } from './copy'
 import { contextCommand } from './context'
 import { agentCommand } from './agent'
@@ -55,6 +56,7 @@ export const ALL_COMMANDS: readonly CommandDefinition[] = [
   quitCommand,
   chatCommand,
   delegateCommand,
+  teamCommand,
   contextCommand,
   agentCommand,
   modelCommand,

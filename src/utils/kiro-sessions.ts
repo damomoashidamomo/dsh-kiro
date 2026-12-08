@@ -22,6 +22,8 @@ export interface KiroSessionMeta {
   readonly cwd: string
   title: string
   firstUser: string
+  /** S3b：派生本会话的父会话 id（delegate 子会话标注）。 */
+  parent?: string
 }
 
 export interface KiroSessionRow {
@@ -30,6 +32,8 @@ export interface KiroSessionRow {
   readonly cwd: string
   readonly title: string
   readonly firstUser: string
+  /** S3b：派生本会话的父会话 id（delegate 子会话才有）。 */
+  readonly parent?: string
   /** 'own' = 本自有存储；'host' = 平台 store（仅列表合并时出现）。 */
   readonly source: 'own'
 }
@@ -107,10 +111,10 @@ export function readKiroMeta(workspaceRoot: string, id: string): KiroSessionMeta
   }
 }
 
-export function updateKiroMeta(workspaceRoot: string, id: string, patch: { title?: string; firstUser?: string }): void {
+export function updateKiroMeta(workspaceRoot: string, id: string, patch: { title?: string; firstUser?: string; parent?: string }): void {
   const meta = readKiroMeta(workspaceRoot, id)
   if (meta === undefined) return
-  const next = { ...meta, ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.firstUser !== undefined ? { firstUser: patch.firstUser } : {}) }
+  const next = { ...meta, ...(patch.title !== undefined ? { title: patch.title } : {}), ...(patch.firstUser !== undefined ? { firstUser: patch.firstUser } : {}), ...(patch.parent !== undefined ? { parent: patch.parent } : {}) }
   writeFileSync(metaPath(workspaceRoot, id), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
 }
 
@@ -129,6 +133,7 @@ export function listKiroSessions(workspaceRoot: string, cwd?: string): KiroSessi
       cwd: meta.cwd,
       title: meta.title !== '' ? meta.title : meta.firstUser,
       firstUser: meta.firstUser,
+      ...(meta.parent !== undefined ? { parent: meta.parent } : {}),
       source: 'own',
     })
   }

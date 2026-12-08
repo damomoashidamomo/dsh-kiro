@@ -136,9 +136,36 @@ export function stallTimeoutMs(): number {
 const COMPACT_AT = 0.8
 const PARALLEL_LIMIT = 4
 /** Read-only tools that may overlap within one round (P3 parallel dispatch). */
-const PARALLEL_SAFE = new Set(['read', 'fs_read', 'read_file', 'grep', 'glob', 'ls', 'web_search', 'kiro_think'])
+// S2b：delegate 并行——同回合多个委派互不依赖时可并发（各自独立子
+// driver/审批/看门狗；审批面板按序弹出）。上限仍是 PARALLEL_LIMIT=4。
+const PARALLEL_SAFE = new Set(['read', 'fs_read', 'read_file', 'grep', 'glob', 'ls', 'web_search', 'kiro_think', 'delegate'])
+
+/** S2c：写类工具（这些成功执行过 = 本回合产生了改动，审查门据此触发）。 */
+const WRITE_TOOLS = new Set(['fs_edit', 'edit', 'write', 'bash', 'execute_bash'])
 
 /** One turn driver instance per mode switch. */
+/**
+ * 0.9.26 S2a：内置角色卡——delegate 的 agent 参数未命中用户预设
+ * （.dsh-kiro/agents）时使用。用户 create 同名卡可覆盖内置。
+ */
+export const BUILTIN_AGENT_CARDS: Record<string, { description: string; prompt: string; tools?: readonly string[] }> = {
+  reviewer: {
+    description: '只读代码审核员（审查改动、输出问题清单，绝不修改文件）',
+    prompt: '你是严格的只读代码审核员：只审查并报告问题，绝不修改任何文件。输出问题清单（编号、位置、风险等级、修复建议）。没有问题就明确说“未发现问题”。',
+    tools: ['read', 'grep', 'glob', 'fs_read', 'ls'],
+  },
+  researcher: {
+    description: '轻量调研员（检索并总结事实要点，便宜快速）',
+    prompt: '你是调研子 agent：快速检索/阅读并总结事实，输出要点清单（每条附来源或文件路径）。不要展开实现，只给结论与依据。',
+    tools: ['read', 'grep', 'glob', 'fs_read', 'ls', 'web_search', 'web_fetch'],
+  },
+  planner: {
+    description: '方案规划师（产出分步实施方案：目标/步骤/风险/验收）',
+    prompt: '你是规划子 agent：根据任务产出分步实施方案——目标、步骤（每步含验证方式）、风险与缓解、验收标准。不执行修改，只产出方案文本。',
+    tools: ['read', 'grep', 'glob', 'fs_read', 'ls'],
+  },
+}
+
 export class KiroLoopDriver {
   private history: LoopMessage[] = []
   private abort: AbortController | undefined
@@ -164,6 +191,11 @@ export class KiroLoopDriver {
    * ② 不写 workspace sidecar（子事件只落自己的自有会话存储）。
    */
   isSubAgent = false
+
+  /** S2c：本回合是否发生过成功的写类工具执行（自动审查门触发条件）。 */
+  private turnHadWrites = false
+  /** S2c：本回合写过的文件/命令摘要（审查门的 task 素材）。 */
+  private turnWriteTrail: string[] = []
 
   constructor(private readonly deps: LoopDriverDeps) {}
 
@@ -314,7 +346,22 @@ export class KiroLoopDriver {
 
         const results = await this.executeCalls(toolCalls, step, emit)
         this.history.push({ role: 'user', text: '', toolResults: results })
+        // S2c：写类工具成功执行 → 记录痕迹（自动审查门素材）
+        for (let i = 0; i < toolCalls.length; i += 1) {
+          const call = toolCalls[i] ?? { name: '', arguments: '' }
+          if (!WRITE_TOOLS.has(call.name)) continue
+          const outcome = results[i]
+          if (outcome?.isError === true) continue
+          this.turnHadWrites = true
+          let brief = call.name
+          try {
+            const parsed = JSON.parse(call.arguments || '{}') as Record<string, unknown>
+            brief = `${call.name}: ${String(parsed.command ?? parsed.path ?? parsed.file_path ?? '').slice(0, 80)}`
+          } catch { /* 保留 name */ }
+          this.turnWriteTrail.push(brief)
+        }
       }
+      await this.maybeAutoReview(emit)
       emit({ type: 'turn/end', seq: 9, data: { reason: { kind: 'completed' } } })
     } catch (error) {
       const aborted = this.abort?.signal.aborted === true
@@ -531,6 +578,7 @@ export class KiroLoopDriver {
     return { text, toolCalls, finish: effectiveFinish }
   }
 
+
   /**
    * 0.9.25 C3 变体：内核自有 skill 工具——从自有扫描根加载技能正文。
    * name 对应 <root>/<name>/SKILL.md（与 kiro-skills provider 同根）。
@@ -660,7 +708,32 @@ export class KiroLoopDriver {
    * （全新历史 + 独立人格/模型 + 同一审批/沙箱/看门狗），同步跑完，返回最终
    * 报告。主取消联动子取消；事件落子会话自有存储。
    */
-  async delegateSub(args: {
+  /**
+   * S2c 自动审查门：本回合出现过成功的写类工具且开关开启时，回合完成前
+   * 自动派 reviewer 审查本次改动，报告以系统消息回贴转录。默认关闭
+   * （tools.json autoReview）；子 agent 不触发（防递归）。审查失败不影响
+   * 回合完成。
+   */
+  private async maybeAutoReview(emit: (event: { type: string; seq: number; data: unknown }) => void): Promise<void> {
+    if (this.isSubAgent || this.turnHadWrites === false) return
+    if (this.settings.autoReview !== true) return
+    const trail = this.turnWriteTrail.slice(0, 8).join('\n')
+    this.turnHadWrites = false
+    this.turnWriteTrail = []
+    emit({ type: 'system/message', seq: 8, data: { text: '⚙ 自动审查门：派 reviewer 审查本回合改动…' } })
+    try {
+      const { report, meta } = await this.delegateSub({
+        task: `审查刚完成的改动（自动审查门）。改动痕迹：\n${trail}\n\n请检查相关文件的当前状态，输出问题清单（编号/位置/风险/建议）；没有问题就明确说未发现问题。`,
+        agent: 'reviewer',
+        max_turns: 10,
+      })
+      emit({ type: 'system/message', seq: 8, data: { text: `⚙ 审查完成（${meta.turns} 回合）：\n${report.slice(0, 600)}` } })
+    } catch (error) {
+      emit({ type: 'system/message', seq: 8, data: { text: `⚙ 自动审查失败（不影响本回合）：${error instanceof Error ? error.message : String(error)}` } })
+    }
+  }
+
+    async delegateSub(args: {
     task: string
     agent?: string | undefined
     model?: string | undefined
@@ -678,14 +751,23 @@ export class KiroLoopDriver {
     let personaName: string | undefined
     if (args.agent !== undefined && args.agent.trim() !== '') {
       const match = findAgent(agentDirs(this.workspaceRoot), args.agent.trim())
-      if (match === undefined) throw new Error(`delegate: 找不到 agent 预设 "${args.agent}"（/agent list 查看）`)
-      try {
-        const parsed = JSON.parse(readFileSync(match.path, 'utf8')) as { prompt?: unknown; tools?: unknown }
-        if (typeof parsed.prompt === 'string' && parsed.prompt.trim() !== '') personaPrompt = parsed.prompt
-        if (Array.isArray(parsed.tools)) personaTools = parsed.tools.filter((t): t is string => typeof t === 'string')
-        personaName = args.agent.trim()
-      } catch (error) {
-        throw new Error(`delegate: 预设文件不可读：${error instanceof Error ? error.message : String(error)}`)
+      const builtin = BUILTIN_AGENT_CARDS[args.agent.trim().toLowerCase()]
+      if (match === undefined && builtin === undefined) {
+        throw new Error(`delegate: 找不到 agent 预设 "${args.agent}"（可用内置：reviewer/researcher/planner；/agent list 查看用户预设）`)
+      }
+      if (match !== undefined) {
+        try {
+          const parsed = JSON.parse(readFileSync(match.path, 'utf8')) as { prompt?: unknown; tools?: unknown }
+          if (typeof parsed.prompt === 'string' && parsed.prompt.trim() !== '') personaPrompt = parsed.prompt
+          if (Array.isArray(parsed.tools)) personaTools = parsed.tools.filter((t): t is string => typeof t === 'string')
+          personaName = args.agent.trim()
+        } catch (error) {
+          throw new Error(`delegate: 预设文件不可读：${error instanceof Error ? error.message : String(error)}`)
+        }
+      } else if (builtin !== undefined) {
+        personaPrompt = builtin.prompt
+        personaTools = builtin.tools
+        personaName = `内置·${args.agent.trim().toLowerCase()}`
       }
     }
 
@@ -698,7 +780,7 @@ export class KiroLoopDriver {
     // 子会话（自有存储）
     const subId = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     ensureKiroSession(this.workspaceRoot, subId, process.cwd())
-    updateKiroMeta(this.workspaceRoot, subId, { title: `子agent：${task.slice(0, 30)}`, firstUser: task.slice(0, 120) })
+    updateKiroMeta(this.workspaceRoot, subId, { title: `子agent：${task.slice(0, 30)}`, firstUser: task.slice(0, 120), parent: this.kiroSessionId })
 
     const events: KiroSessionEvent[] = []
     const subAbort = new AbortController()

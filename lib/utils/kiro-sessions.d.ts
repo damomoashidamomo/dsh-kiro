@@ -18,6 +18,8 @@ export interface KiroSessionMeta {
     readonly cwd: string;
     title: string;
     firstUser: string;
+    /** S3b：派生本会话的父会话 id（delegate 子会话标注）。 */
+    parent?: string;
 }
 export interface KiroSessionRow {
     readonly id: string;
@@ -25,6 +27,8 @@ export interface KiroSessionRow {
     readonly cwd: string;
     readonly title: string;
     readonly firstUser: string;
+    /** S3b：派生本会话的父会话 id（delegate 子会话才有）。 */
+    readonly parent?: string;
     /** 'own' = 本自有存储；'host' = 平台 store（仅列表合并时出现）。 */
     readonly source: 'own';
 }
@@ -45,6 +49,7 @@ export declare function readKiroMeta(workspaceRoot: string, id: string): KiroSes
 export declare function updateKiroMeta(workspaceRoot: string, id: string, patch: {
     title?: string;
     firstUser?: string;
+    parent?: string;
 }): void;
 /** 列出某工作区的自有会话（meta 就绪的），新者在前。 */
 export declare function listKiroSessions(workspaceRoot: string, cwd?: string): KiroSessionRow[];
