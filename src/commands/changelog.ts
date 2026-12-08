@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  1.1.4 修「HTML 一直无法生成」（看门狗再放宽 + 重试加强）：',
+        '        - 用户工作区 loop-log 实证：glm 网关对长生成请求首字节静默',
+        '          95~157 秒才响应（慢启动/限流排队），60s 看门狗全部误杀',
+        '          （3 次重试全在同一位置断，HTML 从未落盘）',
+        '        - 停滞看门狗 60s → 180s（覆盖实测最慢样本 157s 再留余量）；',
+        '          自动重试 3 → 5 次（退避 1/2/4s）；DSH_KIRO_STALL_MS 仍可覆盖',
+        '        - 真死流的代价：多等 2 分钟才知道失败',
         '  1.1.3 修「上下文 % 永远冻结」（用户实测：长会话干了半天还是 0%）：',
         '        - 数据源 host contextPressure 投影在 0.2.2 迁移后对 kiro-loop',
         '          会话不可达（registry 级读取已弃用）——% 冻结在启动值',

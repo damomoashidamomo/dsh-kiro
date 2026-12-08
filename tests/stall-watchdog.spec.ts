@@ -15,8 +15,8 @@ afterEach(() => {
 })
 
 describe('stream-stall watchdog (0.9.13)', () => {
-  it('defaults to 60s (was 25s)', () => {
-    expect(stallTimeoutMs()).toBe(60_000)
+  it('defaults to 180s (0.9.13 was 60s, 0.9.13 前 25s)', () => {
+    expect(stallTimeoutMs()).toBe(180_000)
   })
 
   it('honours DSH_KIRO_STALL_MS without a rebuild', () => {
@@ -27,7 +27,7 @@ describe('stream-stall watchdog (0.9.13)', () => {
   it('clamps nonsense values to the safe default', () => {
     for (const bad of ['abc', '-5', '999999', '0', '500']) {
       process.env.DSH_KIRO_STALL_MS = bad
-      expect(stallTimeoutMs()).toBe(60_000)
+      expect(stallTimeoutMs()).toBe(180_000)
     }
   })
 })
