@@ -60,4 +60,27 @@ describe('C3.4 工具面契约（自有优先组装）', () => {
     expect(CORE_TOOL_NAMES.size).toBe(CORE_TOOL_SCHEMAS.length)
     for (const t of CORE_TOOL_SCHEMAS) expect(CORE_TOOL_NAMES.has(t.name)).toBe(true)
   })
+
+  it('参数键与宿主管线兼容（/tools dsh 模式下 edit 不再因键名失败）——回归守卫', () => {
+    // 宿主真实键（从 dsh-tool-fs / dsh-tool-bash / dsh-tool-fs-search 源码提取）。
+    // C3 曾把 edit 键写成 path/old_text/new_text —— /tools dsh 模式下宿主
+    // 期望 file_path/old_string/new_string，导致 edit 必失败（rust 的映射
+    // 归一化掩盖了问题）。此守卫防止再次偏离。
+    const hostKeys: Record<string, readonly string[]> = {
+      read: ['file_path', 'offset', 'limit'],
+      write: ['file_path', 'content'],
+      edit: ['file_path', 'old_string', 'new_string', 'replace_all'],
+      bash: ['command', 'workdir'],
+      grep: ['pattern', 'path', 'include'],
+      glob: ['pattern', 'path'],
+    }
+    for (const tool of CORE_TOOL_SCHEMAS) {
+      const host = hostKeys[tool.name]
+      if (host === undefined) continue
+      const required = (tool.parameters.required ?? []) as readonly string[]
+      for (const key of required) {
+        expect(host, `${tool.name} 的必需键 "${key}" 不在宿主键清单中（/tools dsh 会失败）`).toContain(key)
+      }
+    }
+  })
 })
