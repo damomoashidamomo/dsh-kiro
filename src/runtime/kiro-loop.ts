@@ -200,7 +200,13 @@ export class KiroLoopDriver {
   /** S2c：本回合写过的文件/命令摘要（审查门的 task 素材）。 */
   private turnWriteTrail: string[] = []
 
-  constructor(private readonly deps: LoopDriverDeps) {}
+  constructor(private readonly deps: LoopDriverDeps) {
+    // 1.3.5：应用 override——此前从未生效（delegate 派生的子 driver 与
+    // 单测依赖它；生产 cwd=工作区时碰巧一致掩盖了问题）
+    if (this.deps.workspaceRootOverride !== undefined) {
+      this.workspaceRoot = this.deps.workspaceRootOverride
+    }
+  }
 
   /** Reload `.dsh-kiro/tools.json` (after the user edits the matrix). */
   reloadSettings(): void {
@@ -762,7 +768,9 @@ export class KiroLoopDriver {
    */
   private async maybeAutoReview(emit: (event: { type: string; seq: number; data: unknown }) => void): Promise<void> {
     if (this.isSubAgent || this.turnHadWrites === false) return
-    if (this.settings.autoReview !== true) return
+    // 1.3.5：实时读盘——/tools autoreview 在会话内切换后立即生效
+    //（构造时快照的 settings 会让同会话开关失效——用户实测复现）
+    if (loadToolsSettings(this.workspaceRoot).autoReview !== true) return
     const trail = this.turnWriteTrail.slice(0, 8).join('\n')
     this.turnHadWrites = false
     this.turnWriteTrail = []

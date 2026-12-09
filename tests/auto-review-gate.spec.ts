@@ -5,13 +5,35 @@
  * 审查失败不影响回合完成。
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { KiroLoopDriver } from '../src/runtime/kiro-loop'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 interface DriverHarness { driver: KiroLoopDriver; calls: Array<{ agent?: string; task: string }> }
 
+const cleanups: string[] = []
+afterEach(() => {
+  for (const dir of cleanups.splice(0)) {
+    try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
+  }
+})
+
+function freshWorkspace(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-gate-'))
+  cleanups.push(dir)
+  return dir
+}
+
 function makeDriver(opts: { autoReview: boolean; isSub?: boolean; writesHappened: boolean }): DriverHarness {
   const calls: Array<{ agent?: string; task: string }> = []
+  const ws = freshWorkspace()
+  if (opts.autoReview) {
+    // 1.3.5：autoReview 实时读盘——测试在独立 workspace 下写 tools.json
+    mkdirSync(join(ws, '.dsh-kiro'), { recursive: true })
+    writeFileSync(join(ws, '.dsh-kiro', 'tools.json'), JSON.stringify({ autoReview: true }), 'utf8')
+  }
   const driver = new KiroLoopDriver({
     ctx: {},
     llmPort: { stream: () => (async function* () { yield { type: 'finish', reason: 'stop' } })() },
@@ -24,10 +46,9 @@ function makeDriver(opts: { autoReview: boolean; isSub?: boolean; writesHappened
     approvalGate: async () => 'allowed-once',
     permissionPreset: () => 'workspace-write',
     questionUi: undefined,
-    workspaceRootOverride: '/tmp',
+    workspaceRootOverride: ws,
   } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
-  // 注入内部状态（被测对象就是门控逻辑本身）
-  ;(driver as unknown as { settings: { autoReview?: boolean } }).settings = { autoReview: opts.autoReview }
+  // 注入内部状态（isSubAgent/写痕迹为内存态；autoReview 经 tools.json 实时读盘）
   ;(driver as unknown as { isSubAgent: boolean }).isSubAgent = opts.isSub === true
   ;(driver as unknown as { turnHadWrites: boolean }).turnHadWrites = opts.writesHappened
   ;(driver as unknown as { turnWriteTrail: string[] }).turnWriteTrail = opts.writesHappened ? ['bash: echo hi > demo.txt'] : []
@@ -81,9 +102,6 @@ describe('S2c 自动审查门', () => {
 
 describe('S2a 内置角色卡', () => {
   it('delegate agent=reviewer（用户无预设）→ 使用内置卡完成委派', async () => {
-    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
     const ws = mkdtempSync(join(tmpdir(), 'dsh-builtin-'))
     try {
       const scripted: Array<Array<Record<string, unknown>>> = [
@@ -197,6 +215,7 @@ describe('1.3.3 子任务卡 + 工具隔离', () => {
 
 describe('S2c 端到端（确定性内核，完整代码路径）', () => {
   it('主回合写文件 → 回合完成前自动触发审查门 → reviewer 报告回贴转录', async () => {
+    const ws = freshWorkspace()
     const scripted: Array<Array<Record<string, unknown>>> = [
       [{ type: 'tool-call', name: 'bash', arguments: '{"command":"echo hello > demo.txt"}' }],
       // 子 driver（reviewer）：读文件 + 输出审查结论
@@ -206,6 +225,9 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
     let call = 0
     const mainEvents: Array<{ type?: string; data?: { text?: string } }> = []
     const executed: string[] = []
+    // 1.3.5：autoReview 实时读盘——端到端测试同样经 tools.json 配置
+    mkdirSync(join(ws, '.dsh-kiro'), { recursive: true })
+    writeFileSync(join(ws, '.dsh-kiro', 'tools.json'), JSON.stringify({ autoReview: true }), 'utf8')
     const driver = new KiroLoopDriver({
       ctx: {},
       llmPort: {
@@ -237,9 +259,8 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
       approvalGate: async () => 'allowed-once',
       permissionPreset: () => 'workspace-write',
       questionUi: undefined,
-      workspaceRootOverride: '/tmp',
+      workspaceRootOverride: ws,
     } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
-    ;(driver as unknown as { settings: { autoReview?: boolean; tools?: unknown } }).settings = { autoReview: true }
     await driver.runTurn('创建文件 demo.txt')
     // bash 真实经过 toolsPort 执行（回合内）
     expect(executed).toContain('bash')
@@ -247,7 +268,7 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
     expect(driver.lastTurnFailure).toBeUndefined()
     // 转录包含审查门启动与审查完成消息
     const texts = mainEvents.map((e) => e.data?.text ?? '')
-    const { writeFileSync } = await import('node:fs')
+
     expect(texts.some((t) => t.includes('自动审查门'))).toBe(true)
     // 审查报告回贴转录（子 agent 的最终结论可见）
     expect(texts.some((t) => t.includes('⚙ 审查完成'))).toBe(true)
