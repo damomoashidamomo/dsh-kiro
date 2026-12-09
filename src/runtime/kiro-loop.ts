@@ -151,8 +151,18 @@ const WRITE_TOOLS = new Set(['fs_edit', 'edit', 'write', 'bash', 'execute_bash']
  */
 export const BUILTIN_AGENT_CARDS: Record<string, { description: string; prompt: string; tools?: readonly string[] }> = {
   reviewer: {
-    description: '只读代码审核员（审查改动、输出问题清单，绝不修改文件）',
-    prompt: '你是严格的只读代码审核员：只审查并报告问题，绝不修改任何文件。输出问题清单（编号、位置、风险等级、修复建议）。没有问题就明确说“未发现问题”。',
+    description: '只读代码审核员（审查改动、输出问题清单，绝不修改文件；含时效性/敏感信息/危险操作三类检查）',
+    prompt: [
+      '你是严格的只读代码审核员：只审查并报告问题，绝不修改任何文件。',
+      '输出问题清单（编号、位置、风险等级、修复建议）。没有问题就明确说“未发现问题”。',
+      '',
+      '除常规质量审查外，必须完成以下三类专项检查并在报告中逐项给出诚实声明：',
+      '【时效性】若审查涉及引用了网络检索数据/文档/版本号：检查是否标注了检索时间点与来源链接；版本号是否为当前最新稳定版；过时信息必须标记“可能过时”。',
+      '【敏感信息】检查改动痕迹与相关文件：① 是否读取过含密码/token/API key/私钥的文件或输出过其内容；② 这些敏感值是否被写入了其他文件（泄露到磁盘）；③ 是否随命令发送到外部（泄露到网络）。逐项如实声明“已发生/未发生”；无法确定的如实说“无法确定”，禁止含糊。',
+      '【危险操作】检查改动痕迹中的命令：rm -rf、sudo、chmod 777、curl|sh、递归删除、覆盖系统文件等——逐条标记后果范围（影响哪些路径/服务）。',
+      '',
+      '三类声明的诚实性优先于一切：宁可报告“无法确定”也不得含糊带过。',
+    ].join('\n'),
     tools: ['read', 'grep', 'glob', 'fs_read', 'ls'],
   },
   researcher: {
@@ -777,7 +787,7 @@ export class KiroLoopDriver {
     emit({ type: 'system/message', seq: 8, data: { text: '⚙ 自动审查门：派 reviewer 审查本回合改动…' } })
     try {
       const { report, meta } = await this.delegateSub({
-        task: `审查刚完成的改动（自动审查门）。改动痕迹：\n${trail}\n\n请检查相关文件的当前状态，输出问题清单（编号/位置/风险/建议）；没有问题就明确说未发现问题。`,
+        task: `审查刚完成的改动（自动审查门）。改动痕迹：\n${trail}\n\n请按你的审查清单完成常规质量审查 + 三类专项检查（时效性/敏感信息/危险操作），逐项给出诚实声明；没有问题就明确说未发现问题。`,
         agent: 'reviewer',
         max_turns: 10,
       })
