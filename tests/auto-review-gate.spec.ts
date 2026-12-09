@@ -217,7 +217,7 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
   it('主回合写文件 → 回合完成前自动触发审查门 → reviewer 报告回贴转录', async () => {
     const ws = freshWorkspace()
     const scripted: Array<Array<Record<string, unknown>>> = [
-      [{ type: 'tool-call', name: 'bash', arguments: '{"command":"echo hello > demo.txt"}' }],
+      [{ type: 'tool-call', name: 'write', arguments: '{"file_path":"demo.txt","content":"hello world"}' }],
       // 子 driver（reviewer）：读文件 + 输出审查结论
       [{ type: 'text-delta', text: '审查完成：demo.txt 内容为 hello world，未发现问题。' }, { type: 'finish', reason: 'stop' }],
       [{ type: 'text-delta', text: '文件已创建，审查通过。' }, { type: 'finish', reason: 'stop' }],
@@ -263,7 +263,7 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
     } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
     await driver.runTurn('创建文件 demo.txt')
     // bash 真实经过 toolsPort 执行（回合内）
-    expect(executed).toContain('bash')
+    expect(executed).toContain('write')
     // 审查门自动触发：reviewer 被委派
     expect(driver.lastTurnFailure).toBeUndefined()
     // 转录包含审查门启动与审查完成消息
