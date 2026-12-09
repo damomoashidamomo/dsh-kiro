@@ -27,7 +27,6 @@ export interface NativeRouteResolved {
 }
 /** 从 ~/.dsh/.credentials.yaml 的 refs 段解析凭据（平铺 key: value）。 */
 export declare function readCredentialRefs(dshRoot?: string): Record<string, string>;
-/** 解析一个 provider 的运行配置；不可用时返回 undefined。 */
 export declare function resolveNativeRoute(provider: string, catalog: LegacyLlmPiAi | undefined, refs?: Record<string, string>): NativeRouteResolved | undefined;
 /** OpenAI chat 消息（wire 格式转换后）。 */
 interface OpenAiMessage {

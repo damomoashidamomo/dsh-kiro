@@ -59,14 +59,21 @@ function existsSyncSafe(path: string): boolean {
 }
 
 /** 解析一个 provider 的运行配置；不可用时返回 undefined。 */
+/**
+ * B2（1.3.7）：内置已知 provider 回退路由——cordis 配置里没有该 provider
+ * 时使用（key 从 credentials refs 解析）。配置条目优先于此表。
+ */
+const BUILTIN_PROVIDER_ROUTES: Record<string, { baseURL: string; apiKeyEnv: string; api: string }> = {
+  'deepseek-official': { baseURL: 'https://api.deepseek.com', apiKeyEnv: 'DEEPSEEK_API_KEY', api: 'openai-completions' },
+}
+
 export function resolveNativeRoute(
   provider: string,
   catalog: LegacyLlmPiAi | undefined,
   refs: Record<string, string> = readCredentialRefs(),
 ): NativeRouteResolved | undefined {
-  const entry = catalog?.providers?.[provider]
-  if (entry === undefined) return undefined
-  const cfg = entry as unknown as { baseURL?: string; api?: string; apiKeyEnv?: string }
+  const entry = catalog?.providers?.[provider] ?? BUILTIN_PROVIDER_ROUTES[provider]
+  const cfg = (entry ?? {}) as { baseURL?: string; api?: string; apiKeyEnv?: string }
   if (cfg.api !== undefined && cfg.api !== 'openai-completions') return undefined
   if (typeof cfg.baseURL !== 'string' || cfg.baseURL === '') return undefined
   let apiKey = ''

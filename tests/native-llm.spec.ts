@@ -131,10 +131,11 @@ describe('native llm port (Phase B)', () => {
     ).rejects.toThrow('HTTP 401')
   })
 
-  it('handles(): 配置内的 provider 为 true，其余 false', () => {
+  it('handles(): 配置内的 provider 为 true；内置路由表（deepseek-official）也为 true', () => {
     const port = createNativeLlmPort({ catalog: () => CATALOG, fetcher: sseFetcher([]) })
     expect(port.handles('glm-codingplan')).toBe(true)
-    expect(port.handles('deepseek-official')).toBe(false)
+    expect(port.handles('deepseek-official')).toBe(true) // B2：内置回退路由
+    expect(port.handles('unknown-provider-xyz')).toBe(false)
   })
 
   it('resolveNativeRoute：env key 优先，credentials refs 兜底；key 缺失 → undefined', () => {
@@ -165,9 +166,28 @@ describe('routed port (native 优先，platform 回退)', () => {
     const routed = createRoutedLlmPort(native, fallback)
     const out1 = await collect(routed as never, { provider: 'glm-codingplan', model: 'm', system: 's', messages: [] } as never)
     expect(out1.some((c) => c.text === 'native')).toBe(true)
+    // B2：deepseek-official 现在走内置路由表 → native（不再是平台回退）
     const out2 = await collect(routed as never, { provider: 'deepseek-official', model: 'deepseek-chat', system: 's', messages: [] } as never)
-    expect(out2.some((c) => c.text === 'platform')).toBe(true)
-    expect(nativeCalls.length).toBe(0)
-    expect(fallbackCalls).toEqual(['deepseek-official'])
+    expect(out2.some((c) => c.text === 'native')).toBe(true)
+    const out3 = await collect(routed as never, { provider: 'totally-unknown', model: 'm', system: 's', messages: [] } as never)
+    expect(out3.some((c) => c.text === 'platform')).toBe(true)
+  })
+})
+
+describe('B2：内置 provider 回退路由（deepseek-official）', () => {
+  it('配置无该 provider 时走内置路由表，key 从 refs 解析', async () => {
+    const { resolveNativeRoute } = await import('../src/dsh-adapter/native-llm')
+    const refs = { DEEPSEEK_API_KEY: 'sk-test-123' }
+    const route = resolveNativeRoute('deepseek-official', undefined, refs)
+    expect(route).toBeDefined()
+    expect(route?.baseURL).toBe('https://api.deepseek.com')
+    expect(route?.apiKey).toBe('sk-test-123')
+  })
+
+  it('配置条目优先于内置路由表', async () => {
+    const { resolveNativeRoute } = await import('../src/dsh-adapter/native-llm')
+    const catalog = { providers: { 'deepseek-official': { baseURL: 'https://custom.example.com', apiKeyEnv: 'DEEPSEEK_API_KEY', api: 'openai-completions' } } }
+    const route = resolveNativeRoute('deepseek-official', catalog as never, { DEEPSEEK_API_KEY: 'sk-x' })
+    expect(route?.baseURL).toBe('https://custom.example.com')
   })
 })

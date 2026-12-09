@@ -129,6 +129,28 @@ export declare const BUILTIN_AGENT_CARDS: Record<string, {
     prompt: string;
     tools?: readonly string[];
 }>;
+/**
+ * 0.9.26 C3 完全体：核心文件工具的模型可见 schema 自有定义——不再依赖
+ * 宿主工具注册表的形状（宿主升级改工具名/形状不再影响我们的工具面）。
+ * 入参形状 = 已验证用法（与引擎 toEngineCall 映射一一对应）。
+ */
+export declare const CORE_TOOL_SCHEMAS: ReadonlyArray<{
+    name: string;
+    description: string;
+    parameters: {
+        type: string;
+        properties: Record<string, unknown>;
+        required?: readonly string[];
+    };
+}>;
+/** 我们接管的核心工具名（宿主注册表里的同名 schema 被自有定义替换）。 */
+export declare const CORE_TOOL_NAMES: Set<string>;
+export declare function assembleToolFace(base: ReadonlyArray<{
+    name: string;
+}>, isSub: boolean): Array<{
+    name: string;
+    [key: string]: unknown;
+}>;
 export declare class KiroLoopDriver {
     private readonly deps;
     private history;
