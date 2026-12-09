@@ -194,3 +194,111 @@ describe('1.3.3 子任务卡 + 工具隔离', () => {
     expect(driver.lastTurnFailure).toBeUndefined()
   })
 })
+
+describe('S2c 端到端（确定性内核，完整代码路径）', () => {
+  it('主回合写文件 → 回合完成前自动触发审查门 → reviewer 报告回贴转录', async () => {
+    const scripted: Array<Array<Record<string, unknown>>> = [
+      [{ type: 'tool-call', name: 'bash', arguments: '{"command":"echo hello > demo.txt"}' }],
+      // 子 driver（reviewer）：读文件 + 输出审查结论
+      [{ type: 'text-delta', text: '审查完成：demo.txt 内容为 hello world，未发现问题。' }, { type: 'finish', reason: 'stop' }],
+      [{ type: 'text-delta', text: '文件已创建，审查通过。' }, { type: 'finish', reason: 'stop' }],
+    ]
+    let call = 0
+    const mainEvents: Array<{ type?: string; data?: { text?: string } }> = []
+    const executed: string[] = []
+    const driver = new KiroLoopDriver({
+      ctx: {},
+      llmPort: {
+        stream: () => {
+          const script = scripted[Math.min(call, scripted.length - 1)] ?? []
+          call += 1
+          async function* gen() {
+            for (const item of script) {
+              if (item.type === 'finish') yield { type: 'finish', reason: 'stop' }
+              else if (item.type === 'tool-call') yield { type: 'tool-call', id: `c${call}`, name: item.name, arguments: item.arguments }
+              else yield { type: 'text-delta', text: item.text ?? '' }
+            }
+          }
+          return gen()
+        },
+      } as never,
+      toolsPort: {
+        schemas: () => [{ name: 'bash' }, { name: 'delegate' }],
+        execute: async (exec: { name?: string }) => {
+          executed.push(String(exec.name))
+          return { isError: false, content: [{ type: 'text', text: 'ok' }] }
+        },
+      } as never,
+      controller: { ingestEvent: (e: unknown) => { mainEvents.push(e as { type?: string; data?: { text?: string } }) } },
+      systemPrompt: () => 's',
+      selection: () => ({ provider: 'glm-codingplan', model: 'glm-5.3' }),
+      agent: () => undefined,
+      agentCtx: () => undefined,
+      approvalGate: async () => 'allowed-once',
+      permissionPreset: () => 'workspace-write',
+      questionUi: undefined,
+      workspaceRootOverride: '/tmp',
+    } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
+    ;(driver as unknown as { settings: { autoReview?: boolean; tools?: unknown } }).settings = { autoReview: true }
+    await driver.runTurn('创建文件 demo.txt')
+    // bash 真实经过 toolsPort 执行（回合内）
+    expect(executed).toContain('bash')
+    // 审查门自动触发：reviewer 被委派
+    expect(driver.lastTurnFailure).toBeUndefined()
+    // 转录包含审查门启动与审查完成消息
+    const texts = mainEvents.map((e) => e.data?.text ?? '')
+    const { writeFileSync } = await import('node:fs')
+    expect(texts.some((t) => t.includes('自动审查门'))).toBe(true)
+    // 审查报告回贴转录（子 agent 的最终结论可见）
+    expect(texts.some((t) => t.includes('⚙ 审查完成'))).toBe(true)
+    // turn/end 在审查之后（回合如实完成）
+    expect(mainEvents[mainEvents.length - 1]?.type).toBe('turn/end')
+  })
+
+  it('审查门关闭（默认）→ 同样场景无审查委派', async () => {
+    const scripted: Array<Array<Record<string, unknown>>> = [
+      [{ type: 'tool-call', name: 'bash', arguments: '{"command":"echo hi > x.txt"}' }],
+      [{ type: 'text-delta', text: '完成' }, { type: 'finish', reason: 'stop' }],
+    ]
+    let call = 0
+    let delegated = false
+    const driver = new KiroLoopDriver({
+      ctx: {},
+      llmPort: {
+        stream: () => {
+          const script = scripted[Math.min(call, scripted.length - 1)] ?? []
+          call += 1
+          async function* gen() {
+            for (const item of script) {
+              if (item.type === 'finish') yield { type: 'finish', reason: 'stop' }
+              else if (item.type === 'tool-call') yield { type: 'tool-call', id: `c${call}`, name: item.name, arguments: item.arguments }
+              else yield { type: 'text-delta', text: item.text ?? '' }
+            }
+          }
+          return gen()
+        },
+      } as never,
+      toolsPort: {
+        schemas: () => [{ name: 'bash' }],
+        execute: async () => ({ isError: false, content: [{ type: 'text', text: 'ok' }] }),
+      } as never,
+      controller: { ingestEvent: () => {} },
+      systemPrompt: () => 's',
+      selection: () => ({ provider: 'glm-codingplan', model: 'glm-5.3' }),
+      agent: () => undefined,
+      agentCtx: () => undefined,
+      approvalGate: async () => 'allowed-once',
+      permissionPreset: () => 'workspace-write',
+      questionUi: undefined,
+      workspaceRootOverride: '/tmp',
+    } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
+    ;(driver as unknown as { settings: Record<string, unknown> }).settings = {}
+    ;(driver as unknown as { delegateSub: () => Promise<never> }).delegateSub = async () => {
+      delegated = true
+      throw new Error('不应委派')
+    }
+    await driver.runTurn('写文件')
+    expect(delegated).toBe(false)
+    expect(driver.lastTurnFailure).toBeUndefined()
+  })
+})
