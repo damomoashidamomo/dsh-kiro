@@ -23,6 +23,7 @@ const PLACEHOLDERS = new Set([
 const ALIASES: Record<string, readonly string[]> = {
   context: ['rm'], // remove 的别名
   knowledge: ['view'], // show 的别名
+  tools: ['autoreview'], // S2c 运行时开关（非 picker 行；空参文本说明用法）
 }
 
 function sourceOf(file: string): string {
