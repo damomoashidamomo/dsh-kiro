@@ -14,7 +14,7 @@ import { loadToolsSettings, saveToolsSettings } from '../runtime/tool-settings'
 export const toolsCommand: CommandDefinition = {
   name: 'tools',
   description: 'Tool engine for kiro-loop: dsh | rust; autoreview on|off (auto reviewer after writes)',
-  input: { hint: '<dsh|rust|autoreview [on|off]>' },
+  input: { hint: '<dsh|rust|autoreview>' },
   handler: async ({ agent, rawInput }) => {
     const ctx = (agent as { ctx?: unknown }).ctx
     const get = (ctx as { get?: (name: string) => unknown } | undefined)?.get
