@@ -50,3 +50,36 @@ describe('context % estimate (0.9.26)', () => {
     expect(ctrl.getState().agent.contextApprox).toBe(true) // 估算路径仍标记 approx
   })
 })
+
+describe('1.4.4 用户消息回显去重', () => {
+  const ingest = (ctrl: SessionController, event: unknown): void => ctrl.ingestEvent(event as never)
+  const um = (text: string, id?: string): unknown => ({
+    type: 'user/message',
+    seq: 0,
+    data: { content: [{ type: 'text', text }], source: { kind: 'user' }, ...(id !== undefined ? { id } : {}) },
+  })
+
+  it('回投行（kiro-u-* id 且相邻同文本）→ 去重为单行', () => {
+    const ctrl = new SessionController()
+    ingest(ctrl, um('你好，帮我检查', 'kiro-u-1700000000000'))      // kiro-loop emit
+    ingest(ctrl, um('你好，帮我检查', 'kiro-u-1700000000000'))      // host 回投
+    const users = ctrl.getState().messages.filter((m) => m.kind === 'user')
+    expect(users.length).toBe(1)
+  })
+
+  it('不同文本的回投行不误吞（正常显示两行）', () => {
+    const ctrl = new SessionController()
+    ingest(ctrl, um('第一条消息', 'kiro-u-a'))
+    ingest(ctrl, um('第二条不同的消息', 'kiro-u-b'))
+    const users = ctrl.getState().messages.filter((m) => m.kind === 'user')
+    expect(users.length).toBe(2)
+  })
+
+  it('无 id 的 user/message 不受去重影响', () => {
+    const ctrl = new SessionController()
+    ingest(ctrl, um('同文本消息'))
+    ingest(ctrl, um('同文本消息'))
+    const users = ctrl.getState().messages.filter((m) => m.kind === 'user')
+    expect(users.length).toBe(2)
+  })
+})
