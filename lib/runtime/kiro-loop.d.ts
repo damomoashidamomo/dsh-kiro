@@ -217,8 +217,15 @@ export declare class KiroLoopDriver {
     }[];
     private traced;
     get busy(): boolean;
+    /**
+     * 1.4.3：插话转发目标——delegateSub 运行期间指向运行中的子 driver，
+     * 用户插话实时转发给子 agent（如审查中的纠偏），不再排队等下一步。
+     */
+    private steeringForward;
     /** A4: queue a mid-turn interjection; consumed at the next step boundary. */
     steer(text: string): void;
+    /** 1.4.3：是否正在把插话转发给运行中的子 agent（TUI 提示文案用）。 */
+    isSteeringForwarding(): boolean;
     cancel(): void;
     private get llm();
     private get tools();

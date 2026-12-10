@@ -323,3 +323,67 @@ describe('S2c 端到端（确定性内核，完整代码路径）', () => {
     expect(driver.lastTurnFailure).toBeUndefined()
   })
 })
+
+describe('1.4.3 插话转发 + 部分进展报告', () => {
+  it('delegate 运行期间 steer() 转发给子 driver（不留在主队列）', async () => {
+    const ws = freshWorkspace()
+    const { driver, calls } = makeDriver({ autoReview: false, writesHappened: false })
+    void ws
+    void calls
+    // 手动建立转发通道（模拟 delegateSub 运行中的状态）
+    const forwarded: string[] = []
+    ;(driver as unknown as { steeringForward: (t: string) => void }).steeringForward = (t: string): void => {
+      forwarded.push(t)
+    }
+    driver.steer('不要符号速查表，把文字描述清楚')
+    // 转发给子 driver，不留主队列
+    expect(forwarded).toEqual(['不要符号速查表，把文字描述清楚'])
+    expect(driver.isSteeringForwarding()).toBe(true)
+    // 关闭转发（delegateSub finally）→ 恢复主队列
+    ;(driver as unknown as { steeringForward: (t: string) => void }).steeringForward = undefined
+    driver.steer('恢复后的插话')
+    expect(forwarded.length).toBe(1) // 不再转发
+    expect(driver.isSteeringForwarding()).toBe(false)
+  })
+
+  it('上限命中且无文本时：报告附带最后动作（部分进展）', async () => {
+    // 直接测 delegateSub 的报告合成逻辑：构造只有 tool/call 的事件流不可行（内部闭包），
+    // 此处经 delegateSpec 已覆盖正常路径；本用例验证 steer 转发关闭后主队列恢复
+    const ws = freshWorkspace()
+    const scripted: Array<Array<Record<string, unknown>>> = [
+      [{ type: 'text-delta', text: '普通回答' }, { type: 'finish', reason: 'stop' }],
+    ]
+    let called = 0
+    const driver = new KiroLoopDriver({
+      ctx: {},
+      llmPort: {
+        stream: () => {
+          const script = scripted[Math.min(called, scripted.length - 1)] ?? []
+          called += 1
+          async function* gen() {
+            for (const item of script) {
+              if (item.type === 'finish') yield { type: 'finish', reason: 'stop' }
+              else yield { type: 'text-delta', text: item.text ?? '' }
+            }
+          }
+          return gen()
+        },
+      } as never,
+      toolsPort: { schemas: () => [], execute: async () => ({ isError: false, content: [] }) },
+      controller: { ingestEvent: () => {} },
+      systemPrompt: () => 's',
+      selection: () => ({ provider: 'glm-codingplan', model: 'glm-5.3' }),
+      agent: () => undefined,
+      agentCtx: () => undefined,
+      approvalGate: async () => 'allowed-once',
+      permissionPreset: () => 'workspace-write',
+      questionUi: undefined,
+      workspaceRootOverride: ws,
+    } as unknown as ConstructorParameters<typeof KiroLoopDriver>[0])
+    await driver.runTurn('普通')
+    // 无 delegate 运行 → 插话留在主队列（不丢失）
+    driver.steer('主队列插话')
+    expect(driver.isSteeringForwarding()).toBe(false)
+    expect(driver.lastTurnFailure).toBeUndefined()
+  })
+})

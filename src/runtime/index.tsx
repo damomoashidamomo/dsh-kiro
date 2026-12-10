@@ -1227,8 +1227,12 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     const live = agentRef.current
     if (live !== undefined && routeTurnInput(live, message) === 'steer') {
       const preview = trimmed.length > 40 ? `${trimmed.slice(0, 40)}…` : trimmed
+      // 1.4.3：delegate 运行期间插话实时转发给运行中的子 agent
+      const forwarding = (live as unknown as { isSteeringForwarding?: () => boolean }).isSteeringForwarding?.() === true
       controller.noteSteered(trimmed)
-      controller.pushSystem(`↪ 已插话（下一步生效）：${preview}`)
+      controller.pushSystem(forwarding
+        ? `↪ 已转发给运行中的子agent：${preview}`
+        : `↪ 已插话（下一步生效）：${preview}`)
     }
   }
 
