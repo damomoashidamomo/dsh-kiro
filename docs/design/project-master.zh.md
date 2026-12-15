@@ -102,6 +102,7 @@
 | design/kernel-adapter.zh.md | 北极星：内核+五口适配层设计（P1-P4） |
 | **design/independence-roadmap.zh.md** | 独立化路线图（Phase A/B/C/D，独立性判定矩阵，web_search 选型） |
 | **design/subagent-orchestration.zh.md** | subagent 编排方向定稿 + S1 立项规划 |
+| **design/phase-d-analysis.zh.md** | Phase D.1 启动流程解剖与自研可行性分析（D-a 路线蓝本） |
 | architecture.zh.md | 架构与平台对接清单（含 2026-04 ~ 2026-12 各增量） |
 | backlog.zh.md | 待办台账（已批待排 + 工程债 + 归档） |
 | upgrade-runbook.zh.md | DSH 升级运维手册 |
