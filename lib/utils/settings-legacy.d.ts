@@ -18,6 +18,10 @@ export interface LegacyProviderModel {
 export interface LegacyProvider {
     readonly displayName?: string;
     readonly models: readonly LegacyProviderModel[];
+    /** B2 修复：provider 级连接字段（此前解析器丢失 → 原生路由全失效）。 */
+    readonly baseURL?: string;
+    readonly api?: string;
+    readonly apiKeyEnv?: string;
 }
 export interface LegacyLlmPiAi {
     readonly providers: Record<string, LegacyProvider>;

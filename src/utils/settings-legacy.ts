@@ -24,6 +24,10 @@ export interface LegacyProviderModel {
 export interface LegacyProvider {
   readonly displayName?: string
   readonly models: readonly LegacyProviderModel[]
+  /** B2 修复：provider 级连接字段（此前解析器丢失 → 原生路由全失效）。 */
+  readonly baseURL?: string
+  readonly api?: string
+  readonly apiKeyEnv?: string
 }
 
 export interface LegacyLlmPiAi {
@@ -130,6 +134,14 @@ export function parseLlmPiAiSection(yaml: string): LegacyLlmPiAi | undefined {
     if (route !== undefined && contentIndent > baseIndent + 4 && key === 'displayName') {
       const provider = providers[route]
       if (provider !== undefined) providers[route] = { ...provider, displayName: value }
+      continue
+    }
+    // 1.4.5 修复：provider 级连接字段（此前无分支处理 → 静默丢失 →
+    // 原生路由对全部 provider 失效，流量全走平台回退）
+    if (route !== undefined && contentIndent > baseIndent + 4 && !inModels
+        && (key === 'apiKeyEnv' || key === 'api' || key === 'baseURL')) {
+      const provider = providers[route]
+      if (provider !== undefined) providers[route] = { ...provider, [key]: value }
       continue
     }
     if (route !== undefined && key === 'models') {

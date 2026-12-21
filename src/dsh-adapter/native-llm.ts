@@ -189,13 +189,21 @@ export function createNativeLlmPort(options: NativeLlmOptions): LlmPort & { hand
         return
       }
       const messages = toOpenAiMessages(request.system, request.messages)
+      // 1.4.5：reasoning_effort 兼容——仅在模型声明了 reasoningEfforts（或
+      // compat.supportsReasoningEffort）时发送；ark-code-latest 等未声明模型
+      // 收到该字段会被 volcengine 拒绝（用户实测回合失败）。
+      const entry = options.catalog()?.providers?.[request.provider]
+      const modelEntry = entry?.models?.find((m) => m.id === request.model)
+      const compat = entry as unknown as { compat?: { supportsReasoningEffort?: boolean } } | undefined
+      const reasoningSupported = modelEntry?.reasoningEfforts !== undefined
+        || compat?.compat?.supportsReasoningEffort === true
       const body: Record<string, unknown> = {
         model: request.model,
         messages,
         stream: true,
         stream_options: { include_usage: true },
         ...(toOpenAiTools(request.tools) !== undefined ? { tools: toOpenAiTools(request.tools) } : {}),
-        ...(request.reasoningEffort !== undefined ? { reasoning_effort: request.reasoningEffort } : {}),
+        ...(request.reasoningEffort !== undefined && reasoningSupported ? { reasoning_effort: request.reasoningEffort } : {}),
       }
       let response: Response
       try {

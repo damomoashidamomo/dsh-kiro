@@ -191,3 +191,68 @@ describe('B2：内置 provider 回退路由（deepseek-official）', () => {
     expect(route?.baseURL).toBe('https://custom.example.com')
   })
 })
+
+describe('1.4.5：reasoning_effort 兼容（未声明模型不发该字段）', () => {
+  it('model 未声明 reasoningEfforts → 不发送 reasoning_effort', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetcher = (async (url: string, init?: { body?: string }) => {
+      bodies.push(JSON.parse(init?.body ?? '{}') as Record<string, unknown>)
+      async function* gen() {
+        yield 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+        yield 'data: [DONE]\n\n'
+      }
+      return new Response(
+        (function () { return gen() })() as unknown as ReadableStream,
+        { status: 200 },
+      ) as unknown as globalThis.Response
+    }) as never
+    // volcengine：ark-code-latest 未声明 reasoningEfforts
+    const catalog = {
+      providers: {
+        'volcengine-agent-plan': {
+          baseURL: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+          apiKeyEnv: 'VOLCENGINE_AGENT_PLAN_API_KEY',
+          api: 'openai-completions',
+          models: [{ id: 'ark-code-latest' }],
+        },
+      },
+    }
+    const port = createNativeLlmPort({ catalog: () => catalog as never, fetcher, credentialRefs: { VOLCENGINE_AGENT_PLAN_API_KEY: 'k' } })
+    const chunks: Array<{ type: string }> = []
+    for await (const c of port.stream({ provider: 'volcengine-agent-plan', model: 'ark-code-latest', system: 's', messages: [], reasoningEffort: 'high' } as never)) {
+      chunks.push(c as { type: string })
+    }
+    expect(bodies[0]?.reasoning_effort).toBeUndefined()
+    expect(chunks.some((c) => c.type === 'text-delta')).toBe(true)
+  })
+
+  it('model 声明了 reasoningEfforts → 正常发送 reasoning_effort', async () => {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetcher = (async (url: string, init?: { body?: string }) => {
+      bodies.push(JSON.parse(init?.body ?? '{}') as Record<string, unknown>)
+      async function* gen() {
+        yield 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+        yield 'data: [DONE]\n\n'
+      }
+      return new Response(
+        (function () { return gen() })() as unknown as ReadableStream,
+        { status: 200 },
+      ) as unknown as globalThis.Response
+    }) as never
+    const catalog = {
+      providers: {
+        'glm-codingplan': {
+          baseURL: 'https://open.bigmodel.cn/api/coding/paas/v4',
+          apiKeyEnv: 'GLM_CODINGPLAN_API_KEY',
+          api: 'openai-completions',
+          models: [{ id: 'glm-5.3', reasoningEfforts: ['low', 'high', 'max'] }],
+        },
+      },
+    }
+    const port = createNativeLlmPort({ catalog: () => catalog as never, fetcher, credentialRefs: { GLM_CODINGPLAN_API_KEY: 'k' } })
+    for await (const c of port.stream({ provider: 'glm-codingplan', model: 'glm-5.3', system: 's', messages: [], reasoningEffort: 'high' } as never)) {
+      void c
+    }
+    expect(bodies[0]?.reasoning_effort).toBe('high')
+  })
+})
