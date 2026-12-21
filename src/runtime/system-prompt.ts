@@ -63,6 +63,14 @@ export function composeKiroSystemPrompt(input: KiroSystemPromptInput): string {
     // 0.9.10：护栏提到最前——置于长提示尾部时模型注意力衰减、实测无视
     // 「单行命令 ≤90 列」规则（volcengine ark-code-latest 反复输出超宽单行）。
     '', GUARDRAIL_TEXT,
+    // 1.4.7 输出规范：表格一律 GFM 管道表（转录有成熟的 CJK 感知渲染器）；
+    // 手绘 box-drawing 字符表在终端必然错位——已加渲染兜底但源头更稳。
+    '', [
+      '## 输出规范（表格）',
+      '- 所有表格一律用 GFM 管道表（`| 列 | 列 |` + `|---|---|` 分隔行）。',
+      '- 禁止手绘 box-drawing 字符表（│─┼ 等）——终端对齐会被中文宽度破坏。',
+      '- 宽表（>6 列）尽量精简列数或拆成多张窄表。',
+    ].join('\n'),
     ...personaPrompt,
     ...skillsSection,
     ...(steeringText !== '' ? ['', steeringText] : []),

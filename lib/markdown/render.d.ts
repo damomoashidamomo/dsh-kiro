@@ -16,6 +16,7 @@
  *
  * @module @damomoashidamomo/dsh-kiro/markdown/render
  */
+import { type Tokens } from 'marked';
 /** Strip ANSI escape codes for length measurement. */
 /** Strip SGR colors and OSC 8 envelopes. */
 export declare function stripAnsi(text: string): string;
@@ -33,13 +34,8 @@ export declare function displayWidth(text: string): number;
  */
 /** Wrap a styled line at `width` columns; escapes kept verbatim, zero width. */
 export declare function wrapAnsi(text: string, width?: number): string[];
-/**
- * Render a markdown source string to an ANSI-colored, word-wrapped text block.
- * The result is a single string with embedded `\n` separators — ready for an
- * Ink `<Text>` element to render verbatim.
- * @param source - markdown text from the model.
- * @returns ANSI-formatted terminal text.
- */
+/** box 表行块 → Tokens.Table；少于 2 行或列数不稳定时返回 undefined（原文保留）。 */
+export declare function boxTableLinesToToken(lines: readonly string[]): Tokens.Table | undefined;
 export declare function renderMarkdown(source: string): string;
 /** Render the markdown source trimmed of any surrounding whitespace. */
 export declare function renderInline_(source: string): string;
