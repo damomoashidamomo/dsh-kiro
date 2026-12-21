@@ -31,6 +31,7 @@ import { loadToolsSettings, verdictFor } from './tool-settings'
 import { toEngineCall, runEngineCall, engineBinary } from '../engine/bridge'
 import { appendKiroEvent, ensureKiroSession, updateKiroMeta, type KiroSessionEvent } from '../utils/kiro-sessions'
 import { agentDirs, findAgent } from '../utils/agent-store'
+import { estimateTokensFromText } from '../utils/token-estimate'
 import type { ToolExecResult } from '../dsh-adapter/ports'
 
 /** Minimal chat message the driver keeps. */
@@ -1193,9 +1194,14 @@ export class KiroLoopDriver {
       return result
     }
 
+    // 1.4.6 修复：rust 引擎的串行限制只约束【引擎服务的工具】（bash/read/
+    // write 等共用一个沙箱进程）——delegate 派生独立子 driver（各自引擎
+    // 进程），纯 delegate 批次在 rust 模式下同样并行（S2b 语义恢复）。
+    const rustBlocksParallel = this.engine === 'rust'
+      && calls.some((call) => toEngineCall(call.name, {}) !== undefined)
     const parallelizable = calls.length > 1
       && calls.every((call) => PARALLEL_SAFE.has(call.name))
-      && this.engine !== 'rust' // one sandboxed engine process at a time
+      && !rustBlocksParallel
     if (!parallelizable) {
       const results: Array<{ toolCallId: string; content: string; isError: boolean }> = []
       for (const call of calls) results.push(await runOne(call))
@@ -1216,8 +1222,18 @@ export class KiroLoopDriver {
   private async maybeCompact(llm: LlmPort, emit: (event: unknown) => void): Promise<void> {
     const window = this.deps.contextWindow?.()
     if (window === undefined || window <= 0 || this.history.length < 6) return
-    const chars = this.history.reduce((sum, m) => sum + m.text.length, 0)
-    const roughTokens = Math.round(chars * 0.4)
+    // 1.4.6：与转录 % 显示共用同一估算口径（token-estimate.ts）
+    const texts: string[] = []
+    for (const m of this.history) {
+      texts.push(m.text)
+      for (const r of m.toolResults ?? []) {
+        const content = (r as unknown as { content?: ReadonlyArray<{ type?: string; text?: string }> }).content ?? []
+        for (const c of content) {
+          if (c.type === 'text' && typeof c.text === 'string') texts.push(c.text)
+        }
+      }
+    }
+    const roughTokens = estimateTokensFromText(texts)
     if (roughTokens < window * COMPACT_AT) return
     const tail = this.history.slice(-2)
     const head = this.history.slice(0, -2)

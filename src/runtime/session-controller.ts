@@ -45,6 +45,7 @@ import {
   truncateLabel,
   contentToText,
 } from './event-helpers'
+import { estimateTokensFromText } from '../utils/token-estimate'
 import type {
   AgentStatusSnapshot,
   ApprovalChoice,
@@ -1306,17 +1307,11 @@ export class SessionController {
    */
   private refreshContextEstimate(): void {
     if (this.projectionPressureSeen) return
-    let cjk = 0
-    let latin = 0
+    const texts: string[] = []
     for (const m of this.state.messages) {
-      for (const text of [m.text, m.tool?.argsPreview ?? '', m.tool?.output ?? '']) {
-        for (const ch of text) {
-          if ((ch.codePointAt(0) ?? 0) > 0x2e80) cjk += 1
-          else latin += 1
-        }
-      }
+      texts.push(m.text, m.tool?.argsPreview ?? '', m.tool?.output ?? '')
     }
-    const estimate = Math.round(cjk * 0.8 + latin * 0.25)
+    const estimate = estimateTokensFromText(texts)
     if (estimate > 0) {
       this.stateValue = {
         ...this.state,
