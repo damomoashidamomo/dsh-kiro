@@ -453,18 +453,21 @@ function renderTableGrid(token: Tokens.Table, maxWidth?: number): string {
   )
   // Thin separator.
   const separator = palette.dim(widths.map(width => '─'.repeat(Math.max(3, width))).join('─┼─'))
-  // Data rows: pipe-separated, clean.
-  const dataLines = rows.flatMap(row => {
+  // Data rows: pipe-separated, clean. 1.4.7：行间加 dim 分隔线（与表头
+  // 分隔线同一 widths 构造——竖线位置与数据行严格一致，绝不乱）。
+  const rowSeparator = (): string =>
+    palette.dim(widths.map(width => '─'.repeat(Math.max(3, width))).join('─┼─'))
+  const dataLines: string[] = []
+  rows.forEach((row, rowIdx) => {
     const cellLines = row.map((cell, i) => wrapCell(cell, i))
     const height = Math.max(...cellLines.map(lines => lines.length), 1)
-    const lines: string[] = []
     for (let line = 0; line < height; line += 1) {
       const segments = cellLines.map((cls, i) =>
         pad(cls[line] ?? '', widths[i] ?? 0, alignments[i] ?? 'left'),
       )
-      lines.push(segments.join(palette.dim(' │ ')))
+      dataLines.push(segments.join(palette.dim(' │ ')))
     }
-    return lines
+    if (rowIdx < rows.length - 1) dataLines.push(rowSeparator())
   })
 
   return [headerLine, separator, ...dataLines].join('\n')

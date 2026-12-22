@@ -130,7 +130,10 @@ export function toOpenAiMessages(system: string, messages: readonly unknown[]): 
     }
     const msg: OpenAiMessage = { role, content: texts.join('\n') }
     if (role === 'assistant' && toolCalls.length > 0) msg.tool_calls = toolCalls
-    if (msg.content === '') msg.content = role === 'assistant' ? '(空)' : '…'
+    // 1.4.7：'(空)' 占位会被模型复读并显示到转录——assistant 带 tool_calls
+    // 时按 OpenAI 规范允许空 content（保持 ''）；无 tool_calls 的空文本用
+    // 中性 '…'（模型不易复读，复读也无害）
+    if (msg.content === '') msg.content = '…'
     out.push(msg)
   }
   return out
