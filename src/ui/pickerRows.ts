@@ -2,7 +2,10 @@
  * Row building for the option pickers — pure helpers so the ordering and the
  * height budget can be unit-tested without rendering Ink.
  *
- * @module @damomoashidomomo/dsh-kiro/ui/pickerRows
+ * 1.4.10：/chat picker 结构化——主会话在前（当前会话标记 ●）、子会话置底、
+ * 操作行（list/new/save…）归到末尾，不再与会话混杂。
+ *
+ * @module @damomoashidamomo/dsh-kiro/ui/pickerRows
  */
 
 import type { OptionItem } from './OptionMenu'
@@ -12,8 +15,14 @@ import type { SubcommandRow } from '../commands/subcommands'
 export interface PickerSession {
   readonly id: string
   readonly title: string
-  /** Timestamp shown until (or instead of) the title. */
+  /** 创建时间（显示用）。 */
   readonly when: string
+  /** 最后活跃时间（1.4.10）。 */
+  readonly active?: string
+  /** 当前会话（● 标记 + 置顶）。 */
+  readonly isCurrent?: boolean
+  /** 子会话（〔子〕标记 + 置底分组）。 */
+  readonly isSub?: boolean
 }
 
 /** Abbreviate a session id to the part that tells sessions apart. */
@@ -25,13 +34,8 @@ function shortId(id: string): string {
 /**
  * Build the `/chat` picker rows.
  *
- * Order: the static subcommands with the concrete sessions right after
- * `resume <id>` (they ARE the resume targets), and `help` last. The `list`
- * row carries the total so a truncated menu still tells the user how to see
- * everything.
- *
- * `maxSessions` is the terminal-height budget: the menu is windowed by
- * OptionMenu, but trimming here keeps the row count predictable.
+ * 1.4.10 结构：[主会话（当前●置顶，按最后活跃）] → [子会话〔子〕] → [操作行]。
+ * label/hint 承载标题、活跃时间与标记；list 行携带总数提示。
  */
 export function chatPickerRows(
   subcommands: readonly SubcommandRow[],
@@ -39,23 +43,38 @@ export function chatPickerRows(
   total: number,
   maxSessions: number,
 ): readonly OptionItem[] {
-  const showable = sessions.slice(0, Math.max(0, maxSessions))
-  const rows: OptionItem[] = subcommands.map((row) => ({
+  const mains = sessions.filter((s) => !s.isSub)
+    .sort((a, b) => (a.isCurrent === b.isCurrent ? 0 : a.isCurrent ? -1 : 1))
+  const subs = sessions.filter((s) => s.isSub)
+
+  const sessionRow = (session: PickerSession): OptionItem => {
+    const mark = session.isCurrent === true ? '● ' : (session.isSub === true ? '〔子〕' : '')
+    const title = session.title !== '' ? session.title : '(未命名会话)'
+    const active = session.active ?? session.when
+    return {
+      value: `resume ${session.id}`,
+      label: `${mark}${shortId(session.id)}`,
+      hint: `${title} · 活跃 ${active}`,
+    }
+  }
+
+  const staticRows: OptionItem[] = subcommands.map((row) => ({
     value: row.value,
     label: row.value,
-    hint: row.value === 'list' && total > showable.length
+    hint: row.value === 'list' && total > Math.min(maxSessions, sessions.length)
       ? `列出全部 ${total} 个会话（表格）`
       : row.hint,
   }))
-  const anchor = rows.findIndex((row) => row.value.startsWith('resume'))
-  const insertAt = anchor === -1 ? rows.length : anchor + 1
-  const sessionRows: OptionItem[] = showable.map((session) => ({
-    value: `resume ${session.id}`,
-    label: shortId(session.id),
-    hint: session.title !== '' ? session.title : session.when,
-  }))
-  rows.splice(insertAt, 0, ...sessionRows)
-  return rows
+
+  const mainsShown = mains.slice(0, maxSessions)
+  const remainingBudget = Math.max(0, maxSessions - mainsShown.length)
+  const subsShown = subs.slice(0, remainingBudget)
+
+  return [
+    ...mainsShown.map(sessionRow),
+    ...subsShown.map(sessionRow),
+    ...staticRows,
+  ]
 }
 
 /**

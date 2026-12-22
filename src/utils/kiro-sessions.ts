@@ -13,7 +13,7 @@
  * @module @damomoashidamomo/dsh-kiro/utils/kiro-sessions
  */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync , statSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface KiroSessionMeta {
@@ -29,6 +29,8 @@ export interface KiroSessionMeta {
 export interface KiroSessionRow {
   readonly id: string
   readonly createdAt: number
+  /** 1.4.10：最后活跃时间（events.jsonl mtime；无事件 = 创建时间）。 */
+  readonly lastActive: number
   readonly cwd: string
   readonly title: string
   readonly firstUser: string
@@ -118,6 +120,19 @@ export function updateKiroMeta(workspaceRoot: string, id: string, patch: { title
   writeFileSync(metaPath(workspaceRoot, id), `${JSON.stringify(next, null, 2)}\n`, 'utf8')
 }
 
+/** events.jsonl 的 mtime（无文件时退回 meta mtime）——最后活跃时间。 */
+function eventsMtime(sessionDir: string): number {
+  try {
+    return statSync(join(sessionDir, 'events.jsonl')).mtimeMs
+  } catch {
+    try {
+      return statSync(join(sessionDir, 'meta.json')).mtimeMs
+    } catch {
+      return 0
+    }
+  }
+}
+
 /** 列出某工作区的自有会话（meta 就绪的），新者在前。 */
 export function listKiroSessions(workspaceRoot: string, cwd?: string): KiroSessionRow[] {
   const root = kiroSessionsRoot(workspaceRoot)
@@ -134,6 +149,7 @@ export function listKiroSessions(workspaceRoot: string, cwd?: string): KiroSessi
       title: meta.title !== '' ? meta.title : meta.firstUser,
       firstUser: meta.firstUser,
       ...(meta.parent !== undefined ? { parent: meta.parent } : {}),
+      lastActive: eventsMtime(join(root, entry)),
       source: 'own',
     })
   }

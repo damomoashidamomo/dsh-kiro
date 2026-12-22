@@ -285,13 +285,21 @@ export const PICKER_SESSIONS = 20
  * back `title: ''` for every row, which is why the menu always said
  * 「（无简介）」.
  */
-export function chatListBridge(cwd = process.cwd()): {
-  /** Total sessions matching the cwd (the menu shows only the newest). */
+export interface ChatBridgeSession {
+  readonly id: string
+  readonly title: string
+  readonly when: string
+  readonly active: string
+  readonly isCurrent: boolean
+  readonly isSub: boolean
+}
+
+export function chatListBridge(cwd = process.cwd(), currentId?: string): {
   total: number
-  sessions: readonly { id: string; title: string; when: string }[]
+  sessions: readonly ChatBridgeSession[]
+  untitled: number
 } {
-  // 0.9.25/1.2.0：自有存储行并入——/chat new 的会话都在自有存储里，
-  // 不并入的话 picker 永远看不到它们（用户实测 L2 症状）。
+  // 1.4.10：按【最后活跃】排序 + 当前会话标记 + 子会话分组置底
   const own = listKiroSessions(cwd)
   const ownTitles = new Map<string, string>()
   for (const row of own) {
@@ -299,25 +307,48 @@ export function chatListBridge(cwd = process.cwd()): {
     if (title !== '') ownTitles.set(row.id, title)
   }
   const hostRows = filterSessions(listSessions()).filter((row) => !ownTitles.has(row.id))
+  const toRow = (input: {
+    id: string
+    createdAt: number
+    lastActive?: number
+    title: string
+    firstUser?: string
+    parent?: string
+  }): ChatBridgeSession => ({
+    id: input.id,
+    title: input.title !== '' ? input.title : (input.firstUser !== undefined && input.firstUser !== '' ? input.firstUser : '(未命名会话)'),
+    when: formatTimestamp(input.createdAt),
+    active: formatTimestamp(input.lastActive ?? input.createdAt),
+    isCurrent: currentId !== undefined && input.id === currentId,
+    isSub: input.parent !== undefined || input.id.startsWith('sub-'),
+  })
   const merged = [
-    ...own.map((row) => ({
+    ...own.map((row) => toRow({
       id: row.id,
-      title: row.title !== '' ? row.title : row.firstUser,
-      when: formatTimestamp(row.createdAt),
       createdAt: row.createdAt,
+      lastActive: row.lastActive,
+      title: row.title,
+      firstUser: row.firstUser,
+      parent: row.parent,
     })),
-    ...hostRows.map((row) => ({
+    ...hostRows.map((row) => toRow({
       id: row.id,
+      createdAt: row.createdAt,
       title: '',
-      when: formatTimestamp(row.createdAt),
-      createdAt: row.createdAt,
+      firstUser: '',
     })),
-  ].sort((a, b) => b.createdAt - a.createdAt)
+  ].sort((a, b) => {
+    // 当前会话永远第一；主会话在前、子会话置底（组内保持原序）
+    if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1
+    if (a.isSub !== b.isSub) return a.isSub ? 1 : -1
+    return 0
+  })
+  const untitled = merged.filter((row) => row.title === '(未命名会话)').length
   return {
     total: merged.length,
-    // `when` is the fallback the row shows until the title resolves (and
-    // forever for a session that never got one).
-    sessions: merged.slice(0, PICKER_SESSIONS).map((row) => ({ id: row.id, title: row.title, when: row.when })),
+    // picker 面板只展示预算内的行（chatPickerRows 已按 当前→主→子 排好序）
+    sessions: merged.slice(0, PICKER_SESSIONS),
+    untitled,
   }
 }
 

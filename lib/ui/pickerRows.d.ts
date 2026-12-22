@@ -2,7 +2,10 @@
  * Row building for the option pickers — pure helpers so the ordering and the
  * height budget can be unit-tested without rendering Ink.
  *
- * @module @damomoashidomomo/dsh-kiro/ui/pickerRows
+ * 1.4.10：/chat picker 结构化——主会话在前（当前会话标记 ●）、子会话置底、
+ * 操作行（list/new/save…）归到末尾，不再与会话混杂。
+ *
+ * @module @damomoashidamomo/dsh-kiro/ui/pickerRows
  */
 import type { OptionItem } from './OptionMenu';
 import type { SubcommandRow } from '../commands/subcommands';
@@ -10,19 +13,20 @@ import type { SubcommandRow } from '../commands/subcommands';
 export interface PickerSession {
     readonly id: string;
     readonly title: string;
-    /** Timestamp shown until (or instead of) the title. */
+    /** 创建时间（显示用）。 */
     readonly when: string;
+    /** 最后活跃时间（1.4.10）。 */
+    readonly active?: string;
+    /** 当前会话（● 标记 + 置顶）。 */
+    readonly isCurrent?: boolean;
+    /** 子会话（〔子〕标记 + 置底分组）。 */
+    readonly isSub?: boolean;
 }
 /**
  * Build the `/chat` picker rows.
  *
- * Order: the static subcommands with the concrete sessions right after
- * `resume <id>` (they ARE the resume targets), and `help` last. The `list`
- * row carries the total so a truncated menu still tells the user how to see
- * everything.
- *
- * `maxSessions` is the terminal-height budget: the menu is windowed by
- * OptionMenu, but trimming here keeps the row count predictable.
+ * 1.4.10 结构：[主会话（当前●置顶，按最后活跃）] → [子会话〔子〕] → [操作行]。
+ * label/hint 承载标题、活跃时间与标记；list 行携带总数提示。
  */
 export declare function chatPickerRows(subcommands: readonly SubcommandRow[], sessions: readonly PickerSession[], total: number, maxSessions: number): readonly OptionItem[];
 /**

@@ -24,6 +24,8 @@ export interface KiroSessionMeta {
 export interface KiroSessionRow {
     readonly id: string;
     readonly createdAt: number;
+    /** 1.4.10：最后活跃时间（events.jsonl mtime；无事件 = 创建时间）。 */
+    readonly lastActive: number;
     readonly cwd: string;
     readonly title: string;
     readonly firstUser: string;

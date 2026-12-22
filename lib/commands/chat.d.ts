@@ -52,14 +52,18 @@ export declare const PICKER_SESSIONS = 20;
  * back `title: ''` for every row, which is why the menu always said
  * 「（无简介）」.
  */
-export declare function chatListBridge(cwd?: string): {
-    /** Total sessions matching the cwd (the menu shows only the newest). */
+export interface ChatBridgeSession {
+    readonly id: string;
+    readonly title: string;
+    readonly when: string;
+    readonly active: string;
+    readonly isCurrent: boolean;
+    readonly isSub: boolean;
+}
+export declare function chatListBridge(cwd?: string, currentId?: string): {
     total: number;
-    sessions: readonly {
-        id: string;
-        title: string;
-        when: string;
-    }[];
+    sessions: readonly ChatBridgeSession[];
+    untitled: number;
 };
 /**
  * Load the one-line titles for the sessions the option menu shows, keyed by

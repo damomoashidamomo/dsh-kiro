@@ -377,7 +377,7 @@ export function App({ controller, seedTask, activeAgentName, onSubmit, fileSearc
     // subcommands they belong to.
     if (name === 'chat') {
       const chatSvc = (globalThis as {
-        __kiroChatList?: () => { total: number; sessions: readonly { id: string; title: string; when: string }[] }
+        __kiroChatList?: () => { total: number; untitled?: number; sessions: readonly { id: string; title: string; when: string; active?: string; isCurrent?: boolean; isSub?: boolean }[] }
       }).__kiroChatList
       const listing = chatSvc?.() ?? { total: 0, sessions: [] }
       const built = chatPickerRows(

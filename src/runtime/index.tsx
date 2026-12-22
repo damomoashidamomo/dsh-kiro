@@ -574,7 +574,7 @@ async function mount(ctx: Context, startup: KiroStartup): Promise<void> {
     const chatMod = await import('../commands/chat')
     ;(globalThis as {
       __kiroChatList?: () => { total: number; sessions: readonly { id: string; title: string; when: string }[] }
-    }).__kiroChatList = () => chatMod.chatListBridge()
+    }).__kiroChatList = () => chatMod.chatListBridge(process.cwd(), loopDriver.kiroSessionId)
     // Session titles for the picker are async (they read each session log), so
     // they arrive after the menu is drawn and patch the rows in place.
     ;(globalThis as {
