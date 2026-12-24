@@ -10,6 +10,7 @@
 
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
 import { loadToolsSettings, saveToolsSettings } from '../runtime/tool-settings'
+import { loadProjectApprovals } from '../runtime/trust-store'
 
 export const toolsCommand: CommandDefinition = {
   name: 'tools',
@@ -45,7 +46,19 @@ export const toolsCommand: CommandDefinition = {
       }
       const next = { ...current, autoReview: sub === 'on' }
       saveToolsSettings(next)
-      return { kind: 'success', text: `✔ 自动审查门已${sub === 'on' ? '开启' : '关闭'}（写类操作后自动派 reviewer 审查改动；子 agent 不触发）` }
+      // 1.4.11 信任透明化：持久信任清单含写类工具 → 提示（用户曾选
+      // "本项目始终允许"，跨会话静默放行——需要知道这件事）
+      let trustNote = ''
+      try {
+        const trusted = loadProjectApprovals()
+        const writeTrusted = trusted.filter((t) => ['write', 'edit', 'bash', 'fs_write', 'fs_edit', 'apply_patch'].includes(t))
+        if (writeTrusted.length > 0) {
+          trustNote = `\n⚠ 注意：${writeTrusted.join('/')} 已被本项目持久信任（此前选择"始终允许"）——这些工具的写操作不会再询问。如需恢复询问：/approvals 移除，或删除 .dsh-kiro/approvals.json。`
+        }
+      } catch {
+        // 信任清单读取失败不阻塞开关
+      }
+      return { kind: 'success', text: `✔ 自动审查门已${sub === 'on' ? '开启' : '关闭'}（写类操作后自动派 reviewer 审查改动；子 agent 不触发）${trustNote}` }
     }
     if (arg !== 'dsh' && arg !== 'rust') {
       return { kind: 'error', text: 'usage: /tools <dsh|rust|autoreview [on|off]>' }

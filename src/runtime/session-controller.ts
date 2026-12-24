@@ -458,30 +458,51 @@ export class SessionController {
    * cancelled) or the turn closes — the approval service discards late
    * answers itself, so cancelling here only needs to close the panel.
    */
+  /**
+   * 1.4.11：审批面板 FIFO 队列——并行 delegate 的多个写操作审批依次
+   * 展示，后到不再顶掉先到（先到被静默 dismissed 是"没问询就执行/请求
+   * 消失"感知的根因之一）。
+   */
+  private approvalQueue: Array<{
+    request: ApprovalRequestUi
+    resolve: (choice: ApprovalChoice) => void
+    signal?: { aborted: boolean; addEventListener?: (t: string, l: () => void) => unknown; removeEventListener?: (t: string, l: () => void) => unknown }
+  }> = []
+  private approvalShowing = false
+
   openApproval(
     request: ApprovalRequestUi,
     signal?: { aborted: boolean; addEventListener?: (t: string, l: () => void) => unknown; removeEventListener?: (t: string, l: () => void) => unknown },
   ): Promise<ApprovalChoice> {
-    this.cancelApproval()
+    return new Promise<ApprovalChoice>((resolve) => {
+      this.approvalQueue.push({ request, resolve, signal })
+      this.pumpApproval()
+    })
+  }
+
+  private pumpApproval(): void {
+    if (this.approvalShowing) return
+    const item = this.approvalQueue.shift()
+    if (item === undefined) return
+    if (item.signal?.aborted === true) {
+      item.resolve({ kind: 'cancelled' })
+      this.pumpApproval()
+      return
+    }
+    this.approvalShowing = true
     const promise = new Promise<ApprovalChoice>((resolve) => {
       this.approvalResolve = resolve
     })
-    if (signal !== undefined) {
-      if (signal.aborted) {
-        this.approvalResolve = undefined
-        return Promise.resolve({ kind: 'cancelled' })
-      }
-      if (typeof signal.addEventListener === 'function') {
-        const onAbort = (): void => { this.cancelApproval() }
-        signal.addEventListener('abort', onAbort)
-        this.approvalSignalCleanup = () => {
-          signal.removeEventListener?.('abort', onAbort)
-        }
+    if (item.signal !== undefined && typeof item.signal.addEventListener === 'function') {
+      const onAbort = (): void => { this.cancelApproval() }
+      item.signal.addEventListener('abort', onAbort)
+      this.approvalSignalCleanup = () => {
+        item.signal?.removeEventListener?.('abort', onAbort)
       }
     }
-    this.stateValue = { ...this.state, approval: request }
+    this.stateValue = { ...this.state, approval: item.request }
     this.publish()
-    return promise
+    item.resolve(promise as unknown as ApprovalChoice)
   }
 
   /** Answer the pending question (UI path) and close the panel. */
@@ -494,11 +515,14 @@ export class SessionController {
       this.stateValue = { ...this.state, approval: undefined }
       this.publish()
     }
+    this.approvalShowing = false
     resolve?.(choice)
+    this.pumpApproval()
   }
 
   /** Withdraw the question without a user answer (signal/turn end). */
   cancelApproval(): void {
+    if (!this.approvalShowing) return
     const resolve = this.approvalResolve
     this.approvalSignalCleanup?.()
     this.approvalSignalCleanup = undefined
@@ -507,7 +531,9 @@ export class SessionController {
       this.stateValue = { ...this.state, approval: undefined }
       this.publish()
     }
+    this.approvalShowing = false
     resolve?.({ kind: 'cancelled' })
+    this.pumpApproval()
   }
 
   /** Whether the user allowed this tool for the whole session. */
@@ -597,30 +623,50 @@ export class SessionController {
    * request signal aborts or the turn closes — the caller maps a dismissal
    * to ASK_CANCELLED semantics (stay and wait for the user's own words).
    */
+  /**
+   * 1.4.11：问答面板 FIFO 队列——并发请求（并行 delegate/审查门+主循环）
+   * 依次展示，后到不再顶掉先到（此前单槽互踩是"面板弹不出来"的根因）。
+   */
+  private questionQueue: Array<{
+    request: QuestionRequestUi
+    resolve: (choice: QuestionChoice) => void
+    signal?: { aborted: boolean; addEventListener?: (t: string, l: () => void) => unknown; removeEventListener?: (t: string, l: () => void) => unknown }
+  }> = []
+  private questionShowing = false
+
   openQuestion(
     request: QuestionRequestUi,
     signal?: { aborted: boolean; addEventListener?: (t: string, l: () => void) => unknown; removeEventListener?: (t: string, l: () => void) => unknown },
   ): Promise<QuestionChoice> {
-    this.cancelQuestion()
+    return new Promise<QuestionChoice>((resolve) => {
+      this.questionQueue.push({ request, resolve, signal })
+      this.pumpQuestion()
+    })
+  }
+
+  private pumpQuestion(): void {
+    if (this.questionShowing) return
+    const item = this.questionQueue.shift()
+    if (item === undefined) return
+    if (item.signal?.aborted === true) {
+      item.resolve({ kind: 'dismissed' })
+      this.pumpQuestion()
+      return
+    }
+    this.questionShowing = true
     const promise = new Promise<QuestionChoice>((resolve) => {
       this.questionResolve = resolve
     })
-    if (signal !== undefined) {
-      if (signal.aborted) {
-        this.questionResolve = undefined
-        return Promise.resolve({ kind: 'dismissed' })
-      }
-      if (typeof signal.addEventListener === 'function') {
-        const onAbort = (): void => { this.cancelQuestion() }
-        signal.addEventListener('abort', onAbort)
-        this.questionSignalCleanup = () => {
-          signal.removeEventListener?.('abort', onAbort)
-        }
+    if (item.signal !== undefined && typeof item.signal.addEventListener === 'function') {
+      const onAbort = (): void => { this.cancelQuestion() }
+      item.signal.addEventListener('abort', onAbort)
+      this.questionSignalCleanup = () => {
+        item.signal?.removeEventListener?.('abort', onAbort)
       }
     }
-    this.stateValue = { ...this.state, question: request }
+    this.stateValue = { ...this.state, question: item.request }
     this.publish()
-    return promise
+    item.resolve(promise as unknown as QuestionChoice)
   }
 
   /** Answer the pending question (UI path) and close the panel. */
@@ -633,11 +679,14 @@ export class SessionController {
       this.stateValue = { ...this.state, question: undefined }
       this.publish()
     }
+    this.questionShowing = false
     resolve?.(choice)
+    this.pumpQuestion()
   }
 
   /** Withdraw the question without a user answer (signal/turn end). */
   cancelQuestion(): void {
+    if (!this.questionShowing) return
     const resolve = this.questionResolve
     this.questionSignalCleanup?.()
     this.questionSignalCleanup = undefined
@@ -646,7 +695,9 @@ export class SessionController {
       this.stateValue = { ...this.state, question: undefined }
       this.publish()
     }
+    this.questionShowing = false
     resolve?.({ kind: 'dismissed' })
+    this.pumpQuestion()
   }
 
   /**

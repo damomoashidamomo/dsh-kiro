@@ -167,11 +167,19 @@ export declare class SessionController {
      * cancelled) or the turn closes — the approval service discards late
      * answers itself, so cancelling here only needs to close the panel.
      */
+    /**
+     * 1.4.11：审批面板 FIFO 队列——并行 delegate 的多个写操作审批依次
+     * 展示，后到不再顶掉先到（先到被静默 dismissed 是"没问询就执行/请求
+     * 消失"感知的根因之一）。
+     */
+    private approvalQueue;
+    private approvalShowing;
     openApproval(request: ApprovalRequestUi, signal?: {
         aborted: boolean;
         addEventListener?: (t: string, l: () => void) => unknown;
         removeEventListener?: (t: string, l: () => void) => unknown;
     }): Promise<ApprovalChoice>;
+    private pumpApproval;
     /** Answer the pending question (UI path) and close the panel. */
     resolveApproval(choice: ApprovalChoice): void;
     /** Withdraw the question without a user answer (signal/turn end). */
@@ -209,11 +217,18 @@ export declare class SessionController {
      * request signal aborts or the turn closes — the caller maps a dismissal
      * to ASK_CANCELLED semantics (stay and wait for the user's own words).
      */
+    /**
+     * 1.4.11：问答面板 FIFO 队列——并发请求（并行 delegate/审查门+主循环）
+     * 依次展示，后到不再顶掉先到（此前单槽互踩是"面板弹不出来"的根因）。
+     */
+    private questionQueue;
+    private questionShowing;
     openQuestion(request: QuestionRequestUi, signal?: {
         aborted: boolean;
         addEventListener?: (t: string, l: () => void) => unknown;
         removeEventListener?: (t: string, l: () => void) => unknown;
     }): Promise<QuestionChoice>;
+    private pumpQuestion;
     /** Answer the pending question (UI path) and close the panel. */
     resolveQuestion(choice: QuestionChoice): void;
     /** Withdraw the question without a user answer (signal/turn end). */
