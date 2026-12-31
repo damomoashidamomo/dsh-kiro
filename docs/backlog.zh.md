@@ -100,8 +100,12 @@
 - ✅ 恢复会话上下文估算（N-1）：回放后状态栏显示「约 N%」，真实投影
       到达后自动替换为准确值
 - ✅ 占位清理（T-7）：/code /tangent /prompts 描述明确标注「未实现」
-- ✅ MCP 面板（B-1）：/mcp 输出 manager 状态表（configured/starting/
-      ok/error + 工具清单）与首个服务器配置指引；启停待 phase 5 连接器
+- ✅ MCP 面板（B-1）：/mcp 输出服务器分组清单（工具数/启用状态，1.4.13
+      重构为分组结构 + enable/disable 写 tools.json 实时过滤）
+      - ✅ 已验证结论（2026-12-23）：dsh-mcp-manager（servers/status/
+        reconnect 服务面）不在 tui/kiro profile 装配（web/desktop 专用包，
+        dsh-base patch 不引用）——连接状态/重连在当前架构不可行；stdio
+        模型下 client 挂掉由宿主自动重启子进程，无需手动重连
 - ✅ 拆分 session-controller（T-1）：trust-store（策略存储）/ event-helpers
       （投影纯函数）/ streaming-settle（沉降边界）三个模块拆出；交互状态机
       因与 publish/unbind 耦合留在控制器（1264→~1130 行）
