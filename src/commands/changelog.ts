@@ -8,6 +8,13 @@ export const changelogCommand: CommandDefinition = {
       kind: 'success',
       text: [
         'dsh-kiro changelog:',
+        '  1.4.13 /mcp 命令（MCP 服务器清单/启停，用户确认的业界标配）：',
+        '        - /mcp（list）：宿主注册表中 mcp__<server>__<tool> 按服务器分组',
+        '          展示——服务器数/工具数/每工具名/启用状态',
+        '        - /mcp enable|disable <server>：写 tools.json disabledServers——',
+        '          组装层实时过滤（后续回合即时生效，无需重启）',
+        '        - 未连接服务器时给出接入指引（dsh-mcp-client 配置方式）',
+        '        - 禁用与"绕过管控"无关：纯展示层过滤，执行/审批矩阵不变',
         '  1.4.12 MCP 接入首个服务器（stencil-mcp，用户环境）：',
         '        - pipx 安装 stencil-mcp 0.2.2（SVG 符号库/图表模板 MCP 服务器，',
         '          Python stdio，零依赖）',

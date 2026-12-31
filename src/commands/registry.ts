@@ -13,6 +13,7 @@ import { quitCommand } from './quit'
 import { chatCommand } from './chat'
 import { delegateCommand } from './delegate'
 import { teamCommand } from './team'
+import { mcpCommand } from './mcp'
 import { copyCommand } from './copy'
 import { contextCommand } from './context'
 import { agentCommand } from './agent'
@@ -28,7 +29,6 @@ import { toolsCommand } from './tools'
 import { engineCommand } from './engine'
 import { specCommand } from './spec'
 import { undoCommand } from './undo'
-import { mcpCommand } from './mcp'
 import { checkpointCommand } from './checkpoint'
 import { knowledgeCommand } from './knowledge'
 import { tangentCommand } from './tangent'
@@ -57,6 +57,7 @@ export const ALL_COMMANDS: readonly CommandDefinition[] = [
   chatCommand,
   delegateCommand,
   teamCommand,
+  mcpCommand,
   contextCommand,
   agentCommand,
   modelCommand,
@@ -71,7 +72,6 @@ export const ALL_COMMANDS: readonly CommandDefinition[] = [
   engineCommand,
   specCommand,
   undoCommand,
-  mcpCommand,
   checkpointCommand,
   knowledgeCommand,
   tangentCommand,

@@ -26,6 +26,8 @@ export interface ToolRule {
 }
 export interface ToolsSettings {
     readonly tools?: Readonly<Record<string, ToolRule>>;
+    /** 1.4.13：禁用的 MCP 服务器名（工具面过滤 mcp__<server>__* 前缀）。 */
+    disabledServers?: readonly string[];
     /**
      * S2c 自动审查门：开启后，主回合内出现过成功的写类工具（fs_edit/bash
      * 写路径）时，回合结束自动派 reviewer 子 agent 审查本次改动并把报告

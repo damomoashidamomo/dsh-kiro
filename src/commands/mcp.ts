@@ -1,80 +1,102 @@
 /**
- * `/mcp` — MCP server panel (B-1): status table from the kiro-mcp manager
- * (configured / starting / ok / error + advertised tools), config-source
- * paths, and an add-your-first-server guide. add/remove stay config-file
- * edits until the phase-5 live spawner ships.
+ * `/mcp` — 列出/启用/禁用 MCP 服务器（1.4.13）。
+ *
+ * 数据源：宿主工具注册表（ctx.tools.schemas）中 `mcp__<server>__<tool>`
+ * 前缀的工具，按服务器分组；启用/禁用写 tools.json `disabledServers`
+ * （组装层实时过滤，无需重启）。
+ *
+ * @module @damomoashidamomo/dsh-kiro/commands/mcp
  */
 
 import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { dshKiroUserRoot } from '../utils/kiro-home'
+import { loadToolsSettings, saveToolsSettings } from '../runtime/tool-settings'
 
-interface StatusLike {
-  readonly config: { name: string; command?: string; args?: readonly string[]; url?: string }
-  readonly started: boolean
-  readonly state: 'configured' | 'starting' | 'ok' | 'error'
-  readonly tools: readonly string[]
-  readonly error?: string
+interface McpToolSchema {
+  readonly name: string
 }
 
-const CONFIG_PATHS = [
-  join(process.cwd(), '.dsh-kiro', 'settings', 'mcp.json'),
-  join(dshKiroUserRoot(), 'settings', 'mcp.json'),
-]
-
-const STATE_LABEL: Record<StatusLike['state'], string> = {
-  configured: '· 已配置（未启动）',
-  starting: '◔ 启动中',
-  ok: '✓ 运行中',
-  error: '✗ 失败',
+interface McpCommandDeps {
+  schemas: () => readonly McpToolSchema[]
 }
 
-function guide(): string {
-  return [
-    '添加 MCP 服务器：编辑以下任一文件（工作区级优先）——',
-    ...CONFIG_PATHS.map((p) => `  ${p}`),
-    '格式示例：',
-    '  {',
-    '    "mcpServers": {',
-    '      "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path"] }',
-    '    }',
-    '  }',
-    '保存后重启 dsh 生效；/mcp 查看状态。',
-  ].join('\n')
+const MCP_TOOL_RE = /^mcp__([a-zA-Z0-9_-]+)__([a-zA-Z0-9_-]+)$/u
+
+function depsOf(agent: unknown): McpCommandDeps | undefined {
+  const ctx = (agent as { ctx?: unknown }).ctx
+  if (ctx === null || typeof ctx !== 'object') return undefined
+  const tools = (ctx as { tools?: { schemas?: () => readonly McpToolSchema[] } }).tools
+  if (tools?.schemas === undefined) return undefined
+  return { schemas: () => tools.schemas!() }
 }
 
-function table(statuses: readonly StatusLike[]): string {
-  const lines = [`${statuses.length} 个 MCP 服务器：`]
-  for (const st of statuses) {
-    const transport = st.config.url !== undefined
-      ? `url=${st.config.url}`
-      : `cmd=${st.config.command ?? '?'}${(st.config.args ?? []).length > 0 ? ' ' + (st.config.args ?? []).join(' ') : ''}`
-    lines.push(`  ${STATE_LABEL[st.state]}  ${st.config.name}  (${transport})`)
-    if (st.tools.length > 0) {
-      lines.push(`      工具：${st.tools.join(' · ')}`)
-    }
-    if (st.state === 'error' && st.error !== undefined) {
-      lines.push(`      错误：${st.error.slice(0, 140)}`)
-    }
+/** 把全部 MCP 工具按服务器分组的清单（list 用）。 */
+export function groupMcpTools(all: readonly McpToolSchema[], disabledServers: readonly string[] = []): { server: string; tools: string[]; disabled: boolean }[] {
+  const grouped = new Map<string, string[]>()
+  for (const schema of all) {
+    const m = MCP_TOOL_RE.exec(schema.name)
+    if (m === null) continue
+    const server = m[1] ?? ''
+    const list = grouped.get(server) ?? []
+    list.push(m[2] ?? '')
+    grouped.set(server, list)
   }
-  return lines.join('\n')
+  const disabled = new Set(disabledServers)
+  return [...grouped.entries()]
+    .map(([server, tools]) => ({ server, tools: tools.sort(), disabled: disabled.has(server) }))
+    .sort((a, b) => a.server.localeCompare(b.server))
 }
 
 export const mcpCommand: CommandDefinition = {
   name: 'mcp',
-  description: 'MCP servers: status table, config guide',
-  input: { hint: '[status]' },
-  handler: async ({ agent }) => {
+  description: 'List / enable / disable MCP servers and their tools',
+  input: { hint: '[list] | enable <server> | disable <server>' },
+  handler: async ({ agent, rawInput }) => {
     const ctx = (agent as { ctx?: unknown }).ctx
-    const get = (ctx as { get?: (name: string) => unknown } | undefined)?.get
-    const manager = typeof get === 'function'
-      ? get.call(ctx, 'kiroMcp') as { list?: () => readonly StatusLike[] } | undefined
-      : undefined
-    const statuses = manager?.list?.() ?? []
-    if (statuses.length === 0) {
-      return { kind: 'success', text: ['未配置 MCP 服务器。', '', guide()].join('\n') }
+    const deps = depsOf(agent)
+    if (deps === undefined) {
+      return { kind: 'error', text: '/mcp: 工具注册表不可用（需在 kiro-loop 会话内）' }
     }
-    return { kind: 'success', text: table(statuses) }
+    const settings = loadToolsSettings()
+    const arg = rawInput.trim()
+    const [verb, target] = arg.split(/\s+/u)
+
+    if (verb === undefined || verb === '' || verb === 'list') {
+      const groups = groupMcpTools(deps.schemas(), settings.disabledServers ?? [])
+      if (groups.length === 0) {
+        return {
+          kind: 'success',
+          text: [
+            'MCP 服务器：无（未连接任何服务器）',
+            '接入方式：cordis.patch.yml 追加 dsh-mcp-client 条目（stdio 或 streamable-http），',
+            '工具以 mcp__<server>__<tool> 进入工具面。参考：templates/mcp/（dsh-doc）。',
+          ].join('\n'),
+        }
+      }
+      const lines = [`MCP 服务器（${groups.length} 个）：`]
+      for (const group of groups) {
+        const state = group.disabled ? '⛔ 已禁用' : '✅ 启用'
+        lines.push(`  ${state} ${group.server} — ${group.tools.length} 个工具`)
+        for (const tool of group.tools.slice(0, 6)) lines.push(`      · mcp__${group.server}__${tool}`)
+        if (group.tools.length > 6) lines.push(`      · …共 ${group.tools.length} 个`)
+      }
+      lines.push('启用/禁用：/mcp enable|disable <server>（禁用即时生效于后续回合）')
+      return { kind: 'success', text: lines.join('\n') }
+    }
+
+    if ((verb === 'enable' || verb === 'disable') && target !== undefined && target !== '') {
+      const groups = groupMcpTools(deps.schemas(), settings.disabledServers ?? [])
+      const known = groups.find((g) => g.server === target)
+      if (known === undefined) {
+        return { kind: 'error', text: `/mcp: 未找到服务器 "${target}"（/mcp list 查看已连接）` }
+      }
+      const current = new Set(settings.disabledServers ?? [])
+      if (verb === 'disable') current.add(target)
+      else current.delete(target)
+      saveToolsSettings({ ...settings, disabledServers: [...current].sort() })
+      const state = verb === 'disable' ? '⛔ 已禁用' : '✅ 已启用'
+      return { kind: 'success', text: `${state} MCP 服务器 "${target}"（${known.tools.length} 个工具）——后续回合即时生效` }
+    }
+
+    return { kind: 'error', text: 'usage: /mcp [list] | /mcp enable|disable <server>' }
   },
 }

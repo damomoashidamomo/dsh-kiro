@@ -147,7 +147,7 @@ export declare const CORE_TOOL_SCHEMAS: ReadonlyArray<{
 export declare const CORE_TOOL_NAMES: Set<string>;
 export declare function assembleToolFace(base: ReadonlyArray<{
     name: string;
-}>, isSub: boolean): Array<{
+}>, isSub: boolean, disabledServers?: readonly string[]): Array<{
     name: string;
     [key: string]: unknown;
 }>;
